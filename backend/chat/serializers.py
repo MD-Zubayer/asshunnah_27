@@ -14,7 +14,10 @@ class ChatUserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ['id', 'email', 'name', 'profile_image', 'profile_type', 'is_online']
+        fields = [
+            'id', 'name', 'profile_image', 'profile_type', 'is_online',
+            'designation', 'department', 'occupation', 'jamat',
+        ]
 
     def get_name(self, obj):
         return obj.get_full_name() or obj.email.split('@')[0]

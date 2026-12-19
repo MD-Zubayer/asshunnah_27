@@ -28,6 +28,7 @@ INSTALLED_APPS = [
     'mosques',
     'chat',
     'quran',
+    'gallery',
 ]
 
 MIDDLEWARE = [
@@ -169,6 +170,14 @@ EMAIL_USE_SSL = os.getenv('EMAIL_USE_SSL', 'False').lower() in ('true', '1', 't'
 EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '').strip()
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '').strip().strip('"').strip("'")
 DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'As-Sunnah Jamia <newsmartagentbd@gmail.com>')
+
+# Permanent destination used by the QR code printed on the physical diary.
+# Keep this configurable so the QR code can stay unchanged when the app moves
+# from closed testing to the production Play Store listing.
+PLAY_STORE_URL = os.getenv(
+    'PLAY_STORE_URL',
+    'https://play.google.com/store/apps/details?id=com.newsmartagent.assunnah_27',
+).strip()
 
 if EMAIL_HOST and EMAIL_HOST_USER:
     EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'

@@ -138,6 +138,10 @@ export default function ArticleScreen() {
   // WebSocket subscriptions
   useEffect(() => {
     const unsubNewArticle = subscribe('new_article', (data) => {
+      if (!data.article?.content) {
+        loadArticles(1, true, true);
+        return;
+      }
       setArticles(prev => [data.article, ...prev]);
     });
 
@@ -432,37 +436,28 @@ export default function ArticleScreen() {
       )}
 
       {/* Stats Row */}
-      <View style={[styles.statsRow, { borderBottomColor: colors.cardBorder }]}>
-        <View style={styles.statsLeft}>
-          {article.reaction_count > 0 && (
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              {renderFacebookReactionBadges(article.reaction_counts)}
-              <Text style={[styles.statsText, { color: colors.textMuted }]}>
-                {articleService.formatCount(article.reaction_count)}
-              </Text>
+      <View
+        style={[styles.statsRow, { borderBottomColor: colors.cardBorder }]}
+      >
+        <View style={styles.statsMetricGroup}>
+          <View style={[styles.statsMetric, { backgroundColor: isDark ? 'rgba(236,72,153,0.12)' : '#FDF2F8' }]}>
+            <Ionicons name="heart" size={13} color="#EC4899" />
+            <Text style={[styles.statsMetricText, { color: colors.text }]}>{articleService.formatCount(article.reaction_count || 0)}</Text>
+          </View>
+          <View style={[styles.statsMetric, { backgroundColor: isDark ? 'rgba(59,130,246,0.12)' : '#EFF6FF' }]}>
+            <Ionicons name="chatbubble-ellipses" size={13} color="#3B82F6" />
+            <Text style={[styles.statsMetricText, { color: colors.text }]}>{articleService.formatCount(article.comment_count || 0)}</Text>
+          </View>
+          <View style={[styles.statsMetric, { backgroundColor: isDark ? 'rgba(100,116,139,0.16)' : '#F1F5F9' }]}>
+            <Ionicons name="eye" size={13} color={colors.textSecondary} />
+            <Text style={[styles.statsMetricText, { color: colors.text }]}>{articleService.formatCount(article.view_count || 0)}</Text>
+          </View>
+          {article.share_count > 0 && (
+            <View style={[styles.statsMetric, { backgroundColor: isDark ? 'rgba(16,185,129,0.12)' : '#ECFDF5' }]}>
+              <Ionicons name="share-social" size={13} color="#10B981" />
+              <Text style={[styles.statsMetricText, { color: colors.text }]}>{articleService.formatCount(article.share_count)}</Text>
             </View>
           )}
-        </View>
-        <View style={styles.statsRight}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            {article.comment_count > 0 && (
-              <Text style={[styles.statsText, { color: colors.textMuted }]}>
-                {articleService.formatCount(article.comment_count)} মন্তব্য
-              </Text>
-            )}
-            {article.comment_count > 0 && (article.share_count > 0 || article.view_count > 0) && (
-              <Text style={[styles.statsText, { color: colors.textMuted, marginHorizontal: 4 }]}>•</Text>
-            )}
-            {article.share_count > 0 ? (
-              <Text style={[styles.statsText, { color: colors.textMuted }]}>
-                {articleService.formatCount(article.share_count)} শেয়ার
-              </Text>
-            ) : article.view_count > 0 ? (
-              <Text style={[styles.statsText, { color: colors.textMuted }]}>
-                {articleService.formatCount(article.view_count)} ভিউ
-              </Text>
-            ) : null}
-          </View>
         </View>
       </View>
 
@@ -824,6 +819,24 @@ const styles = StyleSheet.create({
   statsLeft: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  statsMetricGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  statsMetric: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  statsMetricText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   statsRight: {
     flexDirection: 'row',

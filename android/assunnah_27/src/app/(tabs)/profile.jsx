@@ -10,6 +10,7 @@ import {
   RefreshControl,
   Alert,
   TextInput,
+  Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,7 +24,7 @@ import followService from '../../services/follow-service';
 import ShareOptionsModal from '../../components/ShareOptionsModal';
 import StyledPostContent from '../../components/StyledPostContent';
 import { getImageUri } from '../../utils/image';
-import { getAccountTypeInfo } from '../../constants/accountTypes';
+import { getAccountTypeInfo, normalizeProfileType, formatRoleBatch } from '../../constants/accountTypes';
 
 const DEFAULT_COVER = require('../../../assets/expo.icon/Assets/images/madrasa1.jpg');
 const DEFAULT_AVATAR = require('../../../assets/expo.icon/Assets/images/icon.png');
@@ -35,6 +36,16 @@ export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { token, user, isGuest, uploadProfilePhoto, uploadCoverPhoto, fetchProfile } = useAuth();
+  const activeRole = (user?.roles || []).find((role) => normalizeProfileType(role.type) === normalizeProfileType(user?.profile_type)) || {
+    type: user?.profile_type,
+    jamat: user?.jamat,
+    dakhila_number: user?.dakhila_number,
+    designation: user?.designation,
+    department: user?.department,
+    blood_group: user?.blood_group,
+  };
+  const activeRoleType = normalizeProfileType(activeRole.type);
+  const activeTypeInfo = getAccountTypeInfo(activeRoleType);
 
   const [articles, setArticles] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -686,7 +697,7 @@ export default function ProfileScreen() {
                 <View>
                   <Text style={[styles.aboutLabel, { color: colors.textSecondary }]}>ধরন</Text>
                   <Text style={[styles.aboutValue, { color: colors.text }]}>
-                    {getAccountTypeInfo(user?.profile_type).title}
+                    {activeTypeInfo.title}
                   </Text>
                 </View>
                 <TouchableOpacity
@@ -695,30 +706,30 @@ export default function ProfileScreen() {
                     paddingHorizontal: 10,
                     paddingVertical: 5,
                     borderRadius: 8,
-                    backgroundColor: `${getAccountTypeInfo(user?.profile_type).color}18`,
+                    backgroundColor: `${activeTypeInfo.color}18`,
                   }}
                 >
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: getAccountTypeInfo(user?.profile_type).color }}>
-                    পরিবর্তন করুন
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: activeTypeInfo.color }}>
+                    পরিচয় পরিচালনা
                   </Text>
                 </TouchableOpacity>
               </View>
             </View>
 
-            {user?.jamat ? (
+            {activeRoleType === 'current_student' && activeRole?.jamat ? (
               <>
                 <View style={[styles.aboutDivider, { backgroundColor: colors.cardBorder }]} />
                 <View style={styles.aboutRow}>
                   <Ionicons name="book-outline" size={20} color={colors.textMuted} />
                   <View style={styles.aboutInfo}>
                     <Text style={[styles.aboutLabel, { color: colors.textSecondary }]}>জামাত</Text>
-                    <Text style={[styles.aboutValue, { color: colors.text }]}>{user.jamat}</Text>
+                    <Text style={[styles.aboutValue, { color: colors.text }]}>{activeRole.jamat}</Text>
                   </View>
                 </View>
               </>
             ) : null}
 
-            {user?.designation ? (
+            {activeRoleType === 'jamia_ustad' && activeRole?.designation ? (
               <>
                 <View style={[styles.aboutDivider, { backgroundColor: colors.cardBorder }]} />
                 <View style={styles.aboutRow}>
@@ -726,21 +737,92 @@ export default function ProfileScreen() {
                   <View style={styles.aboutInfo}>
                     <Text style={[styles.aboutLabel, { color: colors.textSecondary }]}>পদবী ও বিভাগ</Text>
                     <Text style={[styles.aboutValue, { color: colors.text }]}>
-                      {user.designation}{user.department ? ` • ${user.department}` : ''}
+                      {activeRole.designation}{activeRole.department ? ` • ${activeRole.department}` : ''}
                     </Text>
                   </View>
                 </View>
               </>
             ) : null}
 
-            {user?.dakhila_number ? (
+            {(activeRoleType === 'current_student' || activeRoleType === 'jamia_faregin') && activeRole?.dakhila_number ? (
               <>
                 <View style={[styles.aboutDivider, { backgroundColor: colors.cardBorder }]} />
                 <View style={styles.aboutRow}>
                   <Ionicons name="card-outline" size={20} color={colors.textMuted} />
                   <View style={styles.aboutInfo}>
                     <Text style={[styles.aboutLabel, { color: colors.textSecondary }]}>দাখিলা নম্বর</Text>
-                    <Text style={[styles.aboutValue, { color: colors.text }]}>{user.dakhila_number}</Text>
+                    <Text style={[styles.aboutValue, { color: colors.text }]}>{activeRole.dakhila_number}</Text>
+                  </View>
+                </View>
+              </>
+            ) : null}
+
+            {activeRoleType === 'jamia_faregin' && (activeRole?.graduation_year || activeRole?.blood_group || activeRole?.fuzalaye_jamia_name) ? (
+              <>
+                <View style={[styles.aboutDivider, { backgroundColor: colors.cardBorder }]} />
+                <View style={styles.aboutRow}>
+                  <Ionicons name="school-outline" size={20} color={colors.textMuted} />
+                  <View style={styles.aboutInfo}>
+                    {formatRoleBatch(activeRole) ? <Text style={[styles.aboutValue, { color: colors.text }]}>ফারাগাতের সাল: {formatRoleBatch(activeRole)}</Text> : null}
+                    {activeRole.blood_group ? <Text style={[styles.aboutValue, { color: colors.text }]}>রক্তের গ্রুপ: {activeRole.blood_group}</Text> : null}
+                    {activeRole.fuzalaye_jamia_name ? <Text style={[styles.aboutValue, { color: colors.text }]}>ফুজালায়ে জামিয়া: {activeRole.fuzalaye_jamia_name}</Text> : null}
+                  </View>
+                </View>
+              </>
+            ) : null}
+
+            {activeRole?.bio ? (
+              <>
+                <View style={[styles.aboutDivider, { backgroundColor: colors.cardBorder }]} />
+                <View style={styles.aboutRow}>
+                  <Ionicons name="document-text-outline" size={20} color={colors.textMuted} />
+                  <View style={styles.aboutInfo}>
+                    <Text style={[styles.aboutLabel, { color: colors.textSecondary }]}>এই পরিচয়ের Bio</Text>
+                    <Text style={[styles.aboutValue, { color: colors.text }]}>{activeRole.bio}</Text>
+                  </View>
+                </View>
+              </>
+            ) : null}
+
+            {activeRole?.facebook_url || activeRole?.linkedin_url ? (
+              <>
+                <View style={[styles.aboutDivider, { backgroundColor: colors.cardBorder }]} />
+                <View style={styles.aboutRow}>
+                  <Ionicons name="link-outline" size={20} color={colors.textMuted} />
+                  <View style={styles.aboutInfo}>
+                    <Text style={[styles.aboutLabel, { color: colors.textSecondary }]}>সামাজিক যোগাযোগ</Text>
+                    <View style={styles.socialLinksRow}>
+                      {activeRole.facebook_url ? <TouchableOpacity onPress={() => Linking.openURL(activeRole.facebook_url).catch(() => {})} style={styles.socialLinkButton}><Text style={styles.socialLinkText}>Facebook</Text></TouchableOpacity> : null}
+                      {activeRole.linkedin_url ? <TouchableOpacity onPress={() => Linking.openURL(activeRole.linkedin_url).catch(() => {})} style={styles.socialLinkButton}><Text style={styles.socialLinkText}>LinkedIn</Text></TouchableOpacity> : null}
+                    </View>
+                  </View>
+                </View>
+              </>
+            ) : null}
+
+            {user?.roles?.length > 1 ? (
+              <>
+                <View style={[styles.aboutDivider, { backgroundColor: colors.cardBorder }]} />
+                <View style={styles.aboutRow}>
+                  <Ionicons name="layers-outline" size={20} color={colors.textMuted} />
+                  <View style={styles.aboutInfo}>
+                    <Text style={[styles.aboutLabel, { color: colors.textSecondary }]}>অন্যান্য পরিচয়</Text>
+                    {user.roles.filter((role) => normalizeProfileType(role.type) !== activeRoleType).map((role) => {
+                      const type = normalizeProfileType(role.type);
+                      const info = getAccountTypeInfo(type);
+                      const detail = type === 'current_student'
+                        ? role.jamat
+                        : type === 'jamia_ustad'
+                          ? [role.designation, role.department].filter(Boolean).join(' • ')
+                          : type === 'jamia_faregin'
+                            ? formatRoleBatch(role)
+                            : role.occupation;
+                      return (
+                        <Text key={`${role.type}-${role.id}`} style={[styles.aboutValue, { color: colors.text }]}>
+                          {info.title}{detail ? ` — ${detail}` : ''}
+                        </Text>
+                      );
+                    })}
                   </View>
                 </View>
               </>
@@ -1164,7 +1246,7 @@ const styles = StyleSheet.create({
   },
   aboutRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     paddingVertical: 12,
     gap: 12,
   },
@@ -1178,6 +1260,26 @@ const styles = StyleSheet.create({
   aboutValue: {
     fontSize: 16,
     fontWeight: '500',
+    flexShrink: 1,
+    lineHeight: 22,
+  },
+  socialLinksRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 6,
+  },
+  socialLinkButton: {
+    maxWidth: '100%',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#2563EB18',
+  },
+  socialLinkText: {
+    color: '#2563EB',
+    fontSize: 12,
+    fontWeight: '800',
   },
   aboutDivider: {
     height: 1,

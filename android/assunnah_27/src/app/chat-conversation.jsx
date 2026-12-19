@@ -13,7 +13,7 @@ import { Colors } from '../constants/theme';
 import { useAuth } from '../context/AuthContext';
 import { useCall } from '../context/CallContext';
 import * as ImagePicker from 'expo-image-picker';
-import { API_ENDPOINTS, WS_CHAT } from '../constants/api';
+import { API_BASE_URL, API_ENDPOINTS, WS_CHAT } from '../constants/api';
 import { getCache, setCache } from '../services/cacheService';
 import { getImageUri } from '../utils/image';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -1024,7 +1024,9 @@ export default function ChatConversationScreen() {
 
       {/* Message List */}
       {filteredMessages.length === 0 && loading ? (
-        <ActivityIndicator size="large" color={colors.primary} style={{ flex: 1 }} />
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={colors.primary} />
+        </View>
       ) : (
         <FlatList
           ref={flatListRef}
@@ -1526,6 +1528,11 @@ const styles = StyleSheet.create({
   listContent: {
     padding: 16,
     paddingBottom: 24,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   messageRow: {
     flexDirection: 'row',

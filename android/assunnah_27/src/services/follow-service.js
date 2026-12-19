@@ -3,6 +3,24 @@
  */
 import { API_ENDPOINTS } from '../constants/api';
 
+const readResponse = async (response) => {
+    const body = await response.text();
+    try {
+        return body ? JSON.parse(body) : {};
+    } catch (_error) {
+        console.error('Follow API returned non-JSON response:', {
+            status: response.status,
+            url: response.url,
+            contentType: response.headers.get('content-type'),
+            bodyPreview: body.slice(0, 160),
+        });
+        return {
+            error: `সার্ভার সঠিক উত্তর দেয়নি (HTTP ${response.status})।`,
+            non_json: true,
+        };
+    }
+};
+
 class FollowService {
     /**
      * Follow a user
@@ -16,7 +34,7 @@ class FollowService {
                     'Content-Type': 'application/json',
                 },
             });
-            const data = await response.json();
+            const data = await readResponse(response);
             return { success: response.ok, ...data };
         } catch (error) {
             console.error('Follow error:', error);
@@ -36,7 +54,7 @@ class FollowService {
                     'Content-Type': 'application/json',
                 },
             });
-            const data = await response.json();
+            const data = await readResponse(response);
             return { success: response.ok, ...data };
         } catch (error) {
             console.error('Unfollow error:', error);
@@ -66,7 +84,7 @@ class FollowService {
                     'Content-Type': 'application/json',
                 },
             });
-            const data = await response.json();
+            const data = await readResponse(response);
             if (response.ok) {
                 return { success: true, ...data };
             }
@@ -89,7 +107,7 @@ class FollowService {
                     'Content-Type': 'application/json',
                 },
             });
-            const data = await response.json();
+            const data = await readResponse(response);
             if (response.ok) {
                 return { success: true, data };
             }
@@ -112,7 +130,7 @@ class FollowService {
                     'Content-Type': 'application/json',
                 },
             });
-            const data = await response.json();
+            const data = await readResponse(response);
             if (response.ok) {
                 return { success: true, data };
             }

@@ -83,7 +83,9 @@ def broadcast_new_article(article):
         channel_layer = get_channel_layer()
         article_data = {
             'id': article.id,
-            'content': article.content,
+            # Do not broadcast restricted post content to the global group.
+            # Clients should refresh the authenticated, filtered feed instead.
+            'content': '',
             'user': {
                 'id': article.user.id,
                 'email': article.user.email,
@@ -95,6 +97,7 @@ def broadcast_new_article(article):
             'view_count': 0,
             'share_count': 0,
             'created_at': article.created_at.isoformat(),
+            'audience_mode': article.audience_mode,
         }
         async_to_sync(channel_layer.group_send)(
             'articles',

@@ -5,6 +5,7 @@ import io
 import secrets
 from datetime import timedelta
 from django.db import IntegrityError
+from django.db import transaction
 from django.conf import settings
 from django.core.mail import send_mail
 from rest_framework import status, viewsets
@@ -44,6 +45,7 @@ from .serializers import (
     FollowingSerializer,
     FollowStatusSerializer,
     DiarySerializer,
+    HadithRecitationSerializer,
     JamiaGraduateSerializer,
     PasswordResetRequestSerializer,
     PasswordResetVerifySerializer,
@@ -52,15 +54,39 @@ from .serializers import (
     EmailVerifyConfirmSerializer,
     ChangePasswordSerializer,
     ContentReportSerializer,
+    DataCorrectionSuggestionSerializer,
+    PublicDataCorrectionSerializer,
+    AppVersionConfigSerializer,
 )
 from .models import (
-    Dua, AppSettings,
+    Dua, AppSettings, AppVersionConfig,
     GlobalPrayerAlertConfig, PrayerAlertSetting, PrayerAlertLog, DeviceToken, Follow,
-    Diary, JamiaGraduate,
-    PasswordResetOTP, EmailVerificationOTP, ContentReport,
+    Diary, HadithRecitation, JamiaGraduate, UserRoleProfile, TakmilStudentProfile, NonTakmilStudentProfile,
+    PasswordResetOTP, EmailVerificationOTP, ContentReport, DataCorrectionSuggestion,
 )
 
 User = get_user_model()
+
+
+class AppVersionView(APIView):
+    """Public, read-only release policy for the Android app."""
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        config = AppVersionConfig.load()
+        try:
+            current_code = max(0, int(request.query_params.get('version_code', 0)))
+        except (TypeError, ValueError):
+            current_code = 0
+
+        newer_release = current_code < config.latest_version_code
+        update_required = newer_release and (
+            config.force_update or current_code < config.minimum_supported_version_code
+        )
+        data = AppVersionConfigSerializer(config).data
+        data.update({'update_available': newer_release, 'update_required': update_required})
+        return Response(data, status=status.HTTP_200_OK)
 
 
 class TakmilStudentSignupView(APIView):
@@ -184,7 +210,7 @@ class UserProfileView(APIView):
 
 
 class SwitchProfileTypeView(APIView):
-    """Switch the authenticated user's account/profile type while keeping all account data intact."""
+    """Add or activate a role without deleting the user's other role profiles."""
     permission_classes = [IsAuthenticated]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
 
@@ -207,72 +233,105 @@ class SwitchProfileTypeView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        # Role-specific validation
+        role_defaults = {}
         if new_type == 'current_student':
-            jamat = (data.get('jamat') or user.jamat or '').strip()
-            dakhila = (data.get('dakhila_number') or user.dakhila_number or '').strip()
+            jamat = (data.get('jamat') or '').strip()
+            dakhila = (data.get('dakhila_number') or '').strip()
             if not jamat:
-                return Response({'error': 'ছাত্র অ্যাকাউন্টের জন্য জামাত নির্বাচন করুন।'}, status=status.HTTP_400_BAD_REQUEST)
+                return Response({'error': 'ছাত্র পরিচয়ের জন্য জামাত নির্বাচন করুন।'}, status=status.HTTP_400_BAD_REQUEST)
             if not dakhila:
                 return Response({'error': 'দাখিলা নম্বর দিন।'}, status=status.HTTP_400_BAD_REQUEST)
-            user.jamat = jamat
-            user.dakhila_number = dakhila
-
+            role_defaults = {'jamat': jamat, 'dakhila_number': dakhila}
         elif new_type == 'jamia_faregin':
-            dakhila = (data.get('dakhila_number') or user.dakhila_number or '').strip()
+            dakhila = (data.get('dakhila_number') or '').strip()
             if not dakhila:
-                return Response({'error': 'ফারেগীন অ্যাকাউন্টের জন্য দাখিলা নম্বর আবশ্যক।'}, status=status.HTTP_400_BAD_REQUEST)
-            user.dakhila_number = dakhila
-            if 'blood_group' in data and data.get('blood_group') is not None:
-                user.blood_group = str(data.get('blood_group')).strip()
-            if 'takmil_year_type' in data and data.get('takmil_year_type'):
-                user.takmil_year_type = data.get('takmil_year_type')
-            if 'custom_graduation_year' in data:
-                user.custom_graduation_year = (data.get('custom_graduation_year') or '').strip() or None
-            if 'fuzalaye_jamia_name' in data:
-                f_name = (data.get('fuzalaye_jamia_name') or '').strip()
-                user.fuzalaye_jamia_name = f_name if f_name else None
-
-            TakmilStudentProfile.objects.update_or_create(
-                user=user,
-                defaults={
-                    'dakhila_number': dakhila,
-                    'blood_group': user.blood_group or '',
-                }
-            )
-
+                return Response({'error': 'ফারেগীন পরিচয়ের জন্য দাখিলা নম্বর আবশ্যক।'}, status=status.HTTP_400_BAD_REQUEST)
+            role_defaults = {
+                'dakhila_number': dakhila,
+                'blood_group': str(data.get('blood_group') or '').strip(),
+                'takmil_year_type': str(data.get('takmil_year_type') or '').strip(),
+                'custom_graduation_year': str(data.get('custom_graduation_year') or '').strip(),
+                'fuzalaye_jamia_name': str(data.get('fuzalaye_jamia_name') or '').strip(),
+            }
         elif new_type == 'jamia_ustad':
-            designation = (data.get('designation') or user.designation or '').strip()
-            department = (data.get('department') or user.department or '').strip()
+            designation = (data.get('designation') or '').strip()
+            department = (data.get('staff_department') or data.get('department') or '').strip()
             if not designation:
-                return Response({'error': 'উস্তাদ অ্যাকাউন্টের জন্য পদবী লিখুন।'}, status=status.HTTP_400_BAD_REQUEST)
-            user.designation = designation
-            if department:
-                user.department = department
-
+                return Response({'error': 'উস্তাদ/মোলাজিম পরিচয়ের জন্য পদবী লিখুন।'}, status=status.HTTP_400_BAD_REQUEST)
+            role_defaults = {
+                'designation': designation,
+                'staff_department': department,
+            }
         elif new_type == 'general_user':
-            occupation = (data.get('occupation') or user.occupation or '').strip()
-            if occupation:
-                user.occupation = occupation
-            NonTakmilStudentProfile.objects.update_or_create(
-                user=user,
-                defaults={'occupation': user.occupation or ''}
-            )
+            role_defaults = {'occupation': (data.get('occupation') or '').strip()}
 
-        user.profile_type = new_type
-        user.profile_completed = True
-        try:
-            user.save()
-        except IntegrityError:
-            return Response(
-                {'error': 'এই ফুজালায়ে জামিয়া নাম ইতোমধ্যে অন্য অ্যাকাউন্টে ব্যবহৃত হয়েছে।'},
-                status=status.HTTP_400_BAD_REQUEST
+        for field in ('bio', 'facebook_url', 'linkedin_url'):
+            if field in data:
+                role_defaults[field] = str(data.get(field) or '').strip()
+
+        with transaction.atomic():
+            role, _ = UserRoleProfile.objects.update_or_create(
+                user=user,
+                role_type=new_type,
+                defaults={**role_defaults, 'is_active': True, 'ended_at': None},
             )
+            UserRoleProfile.objects.filter(user=user).exclude(pk=role.pk).update(is_active=True)
+
+            # Keep legacy fields synchronized with only the active role. Other roles remain in role_profiles.
+            user.profile_type = new_type
+            user.jamat = role_defaults.get('jamat', '') if new_type == 'current_student' else None
+            user.dakhila_number = role_defaults.get('dakhila_number', '') if new_type in {'current_student', 'jamia_faregin'} else None
+            user.blood_group = role_defaults.get('blood_group', '') if new_type == 'jamia_faregin' else None
+            user.takmil_year_type = role_defaults.get('takmil_year_type', '') if new_type == 'jamia_faregin' else ''
+            user.custom_graduation_year = role_defaults.get('custom_graduation_year', '') if new_type == 'jamia_faregin' else None
+            user.fuzalaye_jamia_name = role_defaults.get('fuzalaye_jamia_name', '') if new_type == 'jamia_faregin' else None
+            user.designation = role_defaults.get('designation', '') if new_type == 'jamia_ustad' else None
+            user.department = role_defaults.get('staff_department', '') if new_type == 'jamia_ustad' else None
+            user.occupation = role_defaults.get('occupation', '') if new_type == 'general_user' else None
+            if new_type in {'current_student', 'jamia_faregin'} and user.profile_visibility == 'public':
+                user.profile_visibility = 'selected'
+                user.profile_visible_to_followers = True
+            user.profile_completed = True
+            try:
+                user.save()
+            except IntegrityError:
+                return Response(
+                    {'error': 'এই ফুজালায়ে জামিয়া নাম ইতোমধ্যে অন্য অ্যাকাউন্টে ব্যবহৃত হয়েছে।'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
 
         serializer = UserSerializer(user, context={'request': request})
         return Response({
             'message': 'অ্যাকাউন্টের ধরন সফলভাবে পরিবর্তন করা হয়েছে!',
             'user': serializer.data,
+        }, status=status.HTTP_200_OK)
+
+
+class UserRoleProfileDetailView(APIView):
+    """Archive one of the authenticated user's role profiles."""
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, role_id):
+        role = request.user.role_profiles.filter(pk=role_id, is_active=True).first()
+        if not role:
+            return Response({'error': 'পরিচয়টি পাওয়া যায়নি।'}, status=status.HTTP_404_NOT_FOUND)
+
+        remaining = request.user.role_profiles.filter(is_active=True).exclude(pk=role.pk)
+        if not remaining.exists():
+            return Response({'error': 'একমাত্র পরিচয়টি মুছতে পারবেন না। আগে নতুন পরিচয় যোগ করুন।'}, status=status.HTTP_400_BAD_REQUEST)
+
+        was_active = request.user.profile_type in {role.role_type, 'takmil_student' if role.role_type == 'jamia_faregin' else role.role_type}
+        role.is_active = False
+        role.ended_at = timezone.localdate()
+        role.save(update_fields=['is_active', 'ended_at', 'updated_at'])
+        if was_active:
+            next_role = remaining.order_by('-updated_at').first()
+            request.user.profile_type = next_role.role_type
+            request.user.save(update_fields=['profile_type'])
+
+        return Response({
+            'message': 'পরিচয়টি সরিয়ে রাখা হয়েছে।',
+            'user': UserSerializer(request.user, context={'request': request}).data,
         }, status=status.HTTP_200_OK)
 
 
@@ -1007,6 +1066,9 @@ class FollowUserView(APIView):
         except User.DoesNotExist:
             return Response({'error': 'ব্যবহারকারী পাওয়া যায়নি'}, status=status.HTTP_404_NOT_FOUND)
 
+        if target_user.profile_visibility == 'private':
+            return Response({'error': 'এই অ্যাকাউন্টে follow করা অনুমোদিত নয়।'}, status=status.HTTP_403_FORBIDDEN)
+
         follow, created = Follow.objects.get_or_create(
             follower=request.user,
             following=target_user
@@ -1058,6 +1120,8 @@ class FollowStatusView(APIView):
             'is_following': is_following,
             'follower_count': follower_count,
             'following_count': following_count,
+            'profile_visibility': target_user.profile_visibility,
+            'profile_visibility_restricted': not target_user.can_be_viewed_by(request.user),
             'user': serializer.data,
         }, status=status.HTTP_200_OK)
 
@@ -1072,6 +1136,9 @@ class UserFollowersView(APIView):
             target_user = User.objects.get(id=user_id)
         except User.DoesNotExist:
             return Response({'error': 'ব্যবহারকারী পাওয়া যায়নি'}, status=status.HTTP_404_NOT_FOUND)
+
+        if target_user.pk != request.user.pk and not target_user.can_be_viewed_by(request.user):
+            return Response({'error': 'এই ব্যবহারকারীর followers list ব্যক্তিগত।'}, status=status.HTTP_403_FORBIDDEN)
 
         follows = Follow.objects.filter(following=target_user).select_related('follower')
         serializer = FollowSerializer(follows, many=True, context={'request': request})
@@ -1088,6 +1155,9 @@ class UserFollowingView(APIView):
             target_user = User.objects.get(id=user_id)
         except User.DoesNotExist:
             return Response({'error': 'ব্যবহারকারী পাওয়া যায়নি'}, status=status.HTTP_404_NOT_FOUND)
+
+        if target_user.pk != request.user.pk and not target_user.can_be_viewed_by(request.user):
+            return Response({'error': 'এই ব্যবহারকারীর following list ব্যক্তিগত।'}, status=status.HTTP_403_FORBIDDEN)
 
         follows = Follow.objects.filter(follower=target_user).select_related('following')
         serializer = FollowingSerializer(follows, many=True, context={'request': request})
@@ -1176,6 +1246,20 @@ class UploadCoverPhotoView(APIView):
 # MinIO Media Proxy View
 # ============================================
 
+def _media_content_type(path):
+    import mimetypes
+    content_type, _ = mimetypes.guess_type(path)
+    if content_type:
+        return content_type
+    return {
+        '.m4a': 'audio/mp4',
+        '.mp3': 'audio/mpeg',
+        '.aac': 'audio/aac',
+        '.wav': 'audio/wav',
+        '.mp4': 'video/mp4',
+        '.webm': 'video/webm',
+    }.get(os.path.splitext(path)[1].lower(), 'application/octet-stream')
+
 class MinIOMediaView(APIView):
     """Serve media files from MinIO through Django with CORS and Range (206) support."""
     permission_classes = [AllowAny]
@@ -1205,6 +1289,15 @@ class MinIOMediaView(APIView):
             response["Accept-Ranges"] = "bytes"
             return self._add_cors_headers(response)
         except Exception:
+            from django.conf import settings
+            import os as local_os
+            local_path = local_os.path.join(settings.MEDIA_ROOT, object_name)
+            if local_os.path.exists(local_path):
+                content_type = _media_content_type(local_path)
+                response = HttpResponse(content_type=content_type)
+                response['Content-Length'] = str(local_os.path.getsize(local_path))
+                response['Accept-Ranges'] = 'bytes'
+                return self._add_cors_headers(response)
             return HttpResponseNotFound('File not found')
 
     def get(self, request, object_name):
@@ -1260,10 +1353,40 @@ class MinIOMediaView(APIView):
 
             local_path = local_os.path.join(settings.MEDIA_ROOT, object_name)
             if local_os.path.exists(local_path):
-                import mimetypes
-                content_type, _ = mimetypes.guess_type(local_path)
-                content_type = content_type or 'application/octet-stream'
-                resp = FileResponse(open(local_path, 'rb'), content_type=content_type)
+                content_type = _media_content_type(local_path)
+                range_header = request.META.get('HTTP_RANGE', '').strip()
+                total_size = local_os.path.getsize(local_path)
+                if range_header.startswith('bytes='):
+                    range_str = range_header[6:].split(',', 1)[0].strip()
+                    start_text, end_text = (range_str.split('-', 1) + [''])[:2]
+                    start = int(start_text) if start_text else 0
+                    end = int(end_text) if end_text else total_size - 1
+                    if start >= total_size or start > end:
+                        from django.http import HttpResponse
+                        resp = HttpResponse(status=416)
+                        resp['Content-Range'] = f'bytes */{total_size}'
+                        return self._add_cors_headers(resp)
+                    end = min(end, total_size - 1)
+                    length = end - start + 1
+
+                    def iter_file():
+                        with open(local_path, 'rb') as media_handle:
+                            media_handle.seek(start)
+                            remaining = length
+                            while remaining:
+                                chunk = media_handle.read(min(1024 * 1024, remaining))
+                                if not chunk:
+                                    break
+                                remaining -= len(chunk)
+                                yield chunk
+
+                    resp = StreamingHttpResponse(iter_file(), content_type=content_type)
+                    resp.status_code = 206
+                    resp['Content-Length'] = str(length)
+                    resp['Content-Range'] = f'bytes {start}-{end}/{total_size}'
+                else:
+                    resp = FileResponse(open(local_path, 'rb'), content_type=content_type)
+                    resp['Content-Length'] = str(total_size)
                 resp["Accept-Ranges"] = "bytes"
                 return self._add_cors_headers(resp)
 
@@ -1376,6 +1499,31 @@ class UserByFuzalayeNameView(APIView):
             }, status=status.HTTP_404_NOT_FOUND)
 
 
+class FuzalayeProfileImagesView(APIView):
+    """Return profile-photo URLs for matching Fuzalaye names in one request."""
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        names = [name.strip() for name in request.query_params.getlist('name') if name.strip()]
+        names = list(dict.fromkeys(names))[:200]
+        if not names:
+            return Response({}, status=status.HTTP_200_OK)
+
+        matches = User.objects.filter(
+            Q(fuzalaye_jamia_name__in=names) | Q(jamia_graduate__name__in=names)
+        ).exclude(profile_image='').select_related('jamia_graduate')
+        result = {}
+        for user in matches:
+            name = user.fuzalaye_jamia_name
+            if not name and user.jamia_graduate:
+                name = user.jamia_graduate.name
+            if name and name not in result:
+                image = UserSerializer(user, context={'request': request}).data.get('profile_image')
+                if image:
+                    result[name] = image
+        return Response(result, status=status.HTTP_200_OK)
+
+
 # ============================================
 # Diary Views
 # ============================================
@@ -1397,6 +1545,28 @@ class DiaryListCreateView(APIView):
             serializer.save(user=request.user)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class HadithRecitationListView(APIView):
+    """Public read-only list of recordings uploaded from Django Admin."""
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        queryset = HadithRecitation.objects.filter(is_published=True)
+        if request.query_params.get('featured') in ('1', 'true', 'yes'):
+            queryset = queryset.filter(is_featured=True)
+        query = request.query_params.get('q', '').strip()
+        if query:
+            queryset = queryset.filter(
+                Q(title__icontains=query) | Q(kitab__icontains=query) |
+                Q(chapter_name__icontains=query) | Q(ustad__icontains=query) |
+                Q(qari__icontains=query) | Q(tags__icontains=query)
+            )
+        media_type = request.query_params.get('media_type')
+        if media_type in ('audio', 'video'):
+            queryset = queryset.filter(media_type=media_type)
+        serializer = HadithRecitationSerializer(queryset[:50], many=True, context={'request': request})
+        return Response(serializer.data, status=status.HTTP_200_OK)
 
 
 class DiaryDetailView(APIView):
@@ -1981,6 +2151,75 @@ class ReportCreateView(APIView):
             'message': 'আপনার রিপোর্টটি সফলভাবে গ্রহণ করা হয়েছে। মডারেশন টিম ২৪ ঘণ্টার মধ্যে পর্যালোচনা করে প্রয়োজনীয় ব্যবস্থা গ্রহণ করবে।',
             'report_id': report.id
         }, status=status.HTTP_201_CREATED)
+
+
+class DataCorrectionSuggestionCreateView(APIView):
+    """Accept a correction suggestion without changing live/source data."""
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        serializer = DataCorrectionSuggestionSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        reporter = request.user if request.user and request.user.is_authenticated else None
+        suggestion = serializer.save(reporter=reporter)
+        return Response({
+            'success': True,
+            'message': 'সংশোধনের প্রস্তাবটি গ্রহণ করা হয়েছে। আমরা যাচাই করে ব্যবস্থা নেব।',
+            'suggestion_id': suggestion.id,
+        }, status=status.HTTP_201_CREATED)
+
+
+class DataCorrectionSuggestionBulkCreateView(APIView):
+    """Create several field corrections for one record atomically."""
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        corrections = request.data.get('corrections')
+        if not isinstance(corrections, list) or not corrections:
+            return Response({'corrections': ['কমপক্ষে একটি সংশোধন দিন।']}, status=status.HTTP_400_BAD_REQUEST)
+        if len(corrections) > 20:
+            return Response({'corrections': ['একবারে সর্বোচ্চ ২০টি field সংশোধন করা যাবে।']}, status=status.HTTP_400_BAD_REQUEST)
+
+        validated = []
+        errors = []
+        for index, correction in enumerate(corrections):
+            serializer = DataCorrectionSuggestionSerializer(data=correction)
+            if serializer.is_valid():
+                validated.append(serializer.validated_data)
+            else:
+                errors.append({'index': index, 'errors': serializer.errors})
+        if errors:
+            return Response({'corrections': errors}, status=status.HTTP_400_BAD_REQUEST)
+
+        reporter = request.user if request.user and request.user.is_authenticated else None
+        with transaction.atomic():
+            suggestions = DataCorrectionSuggestion.objects.bulk_create([
+                DataCorrectionSuggestion(**data, reporter=reporter)
+                for data in validated
+            ])
+        return Response({
+            'success': True,
+            'message': f'{len(suggestions)}টি সংশোধনের প্রস্তাব গ্রহণ করা হয়েছে।',
+            'suggestion_ids': [suggestion.id for suggestion in suggestions],
+        }, status=status.HTTP_201_CREATED)
+
+
+class DataCorrectionSuggestionListView(APIView):
+    """Public feed used to overlay pending/reviewed corrections on offline data."""
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        suggestions = DataCorrectionSuggestion.objects.all().order_by('-created_at')
+        latest = {}
+        for suggestion in suggestions:
+            key = (suggestion.record_type, suggestion.record_key, suggestion.field_name)
+            if key not in latest:
+                latest[key] = suggestion
+        visible = [suggestion for suggestion in latest.values() if suggestion.status in ('pending', 'reviewed')]
+        serializer = PublicDataCorrectionSerializer(visible, many=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
 
 
 

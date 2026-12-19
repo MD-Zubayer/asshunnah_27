@@ -3,7 +3,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Colors } from '../constants/theme';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import DataCorrectionModal from '../components/DataCorrectionModal';
+import { applyCorrections, fetchDataCorrections, mergeCorrection } from '../services/data-correction-service';
 
 // ======================= kitab (68 জন) =======================
 const kitabDept = [
@@ -287,6 +289,19 @@ export default function MudarrisWoMolazimScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const [activeTab, setActiveTab] = useState('teachers');
+  const [correctionRecord, setCorrectionRecord] = useState(null);
+  const [correctionOverrides, setCorrectionOverrides] = useState({});
+
+  useEffect(() => {
+    let active = true;
+    const loadCorrections = async () => {
+      const overrides = await fetchDataCorrections();
+      if (active) setCorrectionOverrides(overrides);
+    };
+    loadCorrections();
+    const timer = setInterval(loadCorrections, 30000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
 
   const getColorBg = (key) => colors[key] || colors.blueCardBg;
   const getColorBorder = (key) => colors[key.replace('Bg', 'Border')] || colors.blueCardBorder;
@@ -369,7 +384,21 @@ export default function MudarrisWoMolazimScreen() {
               <Text style={[styles.deptCount, { color: colors.textSecondary }]}>({dept.data.length} জন)</Text>
             </View>
 
-            {dept.data.map((person, index) => (
+            {dept.data
+              .map((person, index) => {
+                const recordType = activeTab === 'teachers' ? 'teacher' : 'staff';
+                const recordKey = `${activeTab}-${dept.id}-${index}`;
+                const viewPerson = applyCorrections(person, recordType, recordKey, correctionOverrides);
+                const parsedSerial = Number.parseInt(viewPerson.serial, 10);
+                return { person, index, recordType, recordKey, viewPerson, parsedSerial };
+              })
+              .sort((a, b) => {
+                const serialA = Number.isNaN(a.parsedSerial) ? a.index + 1 : a.parsedSerial;
+                const serialB = Number.isNaN(b.parsedSerial) ? b.index + 1 : b.parsedSerial;
+                return serialA - serialB || a.index - b.index;
+              })
+              .map(({ person, index, recordType, recordKey, viewPerson }) => {
+              return (
               <View key={index} style={styles.sectionWrapper}>
                 <View
                   style={[
@@ -385,14 +414,33 @@ export default function MudarrisWoMolazimScreen() {
                         <Ionicons name="person" size={16} color={dept.color} />
                       </View>
                       <View style={styles.personInfo}>
-                        <Text style={[styles.personName, { color: colors.text }]}>{person.name}</Text>
-                        <Text style={[styles.personTitle, { color: dept.color }]}>{person.title}</Text>
-                        <Text style={[styles.personAddress, { color: colors.textMuted }]}>📍 {person.address}</Text>
+                        <Text style={[styles.personName, { color: colors.text }]}>{viewPerson.name}</Text>
+                        <Text style={[styles.personTitle, { color: dept.color }]}>{viewPerson.title}</Text>
+                        <Text style={[styles.personAddress, { color: colors.textMuted }]}>📍 {viewPerson.address}</Text>
+                        <TouchableOpacity
+                          onPress={() => setCorrectionRecord({
+                            recordType,
+                            recordKey,
+                            recordLabel: `${viewPerson.name} • ${dept.title}`,
+                            snapshot: {
+                              name: viewPerson.name,
+                              designation: viewPerson.title,
+                              department: dept.title,
+                              serial: viewPerson.serial || index + 1,
+                              mobile: viewPerson.phone || '',
+                              address: viewPerson.address,
+                            },
+                          })}
+                          style={styles.correctionLink}
+                        >
+                          <Ionicons name="create-outline" size={13} color={colors.accentBlue} />
+                          <Text style={[styles.correctionLinkText, { color: colors.accentBlue }]}>ভুল দেখলে সংশোধন জানান</Text>
+                        </TouchableOpacity>
                       </View>
-                      {person.phone ? (
+                      {viewPerson.phone ? (
                         <TouchableOpacity
                           style={[styles.callBtn, { backgroundColor: colors.emeraldCardBg, borderColor: colors.emeraldCardBorder }]}
-                          onPress={() => Linking.openURL(`tel:${person.phone}`)}
+                          onPress={() => Linking.openURL(`tel:${viewPerson.phone}`)}
                         >
                           <Ionicons name="call" size={16} color={colors.accentEmerald} />
                         </TouchableOpacity>
@@ -401,13 +449,20 @@ export default function MudarrisWoMolazimScreen() {
                   </View>
                 </View>
               </View>
-            ))}
+              );
+              })}
           </View>
         ))}
 
         {/* Bottom spacing */}
         <View style={{ height: 60 }} />
       </ScrollView>
+      <DataCorrectionModal
+        visible={Boolean(correctionRecord)}
+        onClose={() => setCorrectionRecord(null)}
+        onSubmitted={(correction) => setCorrectionOverrides((current) => mergeCorrection(current, correction))}
+        {...(correctionRecord || {})}
+      />
     </View>
   );
 }
@@ -558,6 +613,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     marginTop: 1,
   },
+  correctionLink: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 7, alignSelf: 'flex-start' },
+  correctionLinkText: { fontSize: 11, fontWeight: '700' },
   callBtn: {
     width: 34,
     height: 34,

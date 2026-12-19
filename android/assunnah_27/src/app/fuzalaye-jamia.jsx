@@ -1,11 +1,15 @@
 import { useState, useEffect, useMemo } from 'react';
-import { StyleSheet, Text, View, ScrollView, useColorScheme, TouchableOpacity, TextInput, Linking } from 'react-native';
+import { StyleSheet, Text, View, ScrollView, useColorScheme, TouchableOpacity, TextInput, Linking, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Colors } from '../constants/theme';
 import fuzalayeJamiaData, { allJamats } from '../data/fuzalaye-jamia-data';
 import acquaintanceService from '../services/acquaintance-service';
+import DataCorrectionModal from '../components/DataCorrectionModal';
+import { applyCorrections, fetchDataCorrections, mergeCorrection } from '../services/data-correction-service';
+import { getImageUri } from '../utils/image';
+import { API_ENDPOINTS } from '../constants/api';
 
 export default function FuzalayeJamiaScreen() {
   const scheme = useColorScheme();
@@ -18,16 +22,31 @@ export default function FuzalayeJamiaScreen() {
   const [selectedJamat, setSelectedJamat] = useState(null);
   const [selectedDistrict, setSelectedDistrict] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [globalSearchQuery, setGlobalSearchQuery] = useState('');
+  const [globalBloodGroup, setGlobalBloodGroup] = useState('');
   const [acquaintances, setAcquaintances] = useState([]);
+  const [correctionRecord, setCorrectionRecord] = useState(null);
+  const [correctionOverrides, setCorrectionOverrides] = useState({});
+  const [profileImages, setProfileImages] = useState({});
 
   useEffect(() => {
-    loadAcquaintances();
+    let active = true;
+    acquaintanceService.getSelectedAcquaintances().then(({ selected }) => {
+      if (active) setAcquaintances(selected || []);
+    });
+    return () => { active = false; };
   }, []);
 
-  const loadAcquaintances = async () => {
-    const { selected } = await acquaintanceService.getSelectedAcquaintances();
-    setAcquaintances(selected || []);
-  };
+  useEffect(() => {
+    let active = true;
+    const loadCorrections = async () => {
+      const overrides = await fetchDataCorrections();
+      if (active) setCorrectionOverrides(overrides);
+    };
+    loadCorrections();
+    const timer = setInterval(loadCorrections, 30000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
 
   const handleJamatPress = (jamat) => {
     setSelectedJamat(jamat);
@@ -53,10 +72,8 @@ export default function FuzalayeJamiaScreen() {
   };
 
   const handleNamePress = (person) => {
-    router.push({
-      pathname: '/user-profile',
-      params: { fuzalayeName: person.name }
-    });
+    if (!person?.name) return;
+    router.push({ pathname: '/user-profile', params: { fuzalayeName: person.name } });
   };
 
   // Get districts for current jamat sorted by student count descending (jei jelay manush beshi seta agee thakbe)
@@ -82,6 +99,26 @@ export default function FuzalayeJamiaScreen() {
   const grandTotalStudents = useMemo(() => {
     return allJamats.reduce((acc, j) => acc + getJamatTotalStudents(j), 0);
   }, []);
+
+  const allStudents = useMemo(() => allJamats.flatMap((jamat) => {
+    const districtMap = fuzalayeJamiaData[jamat] || {};
+    return Object.entries(districtMap).flatMap(([district, students]) => (
+      students.map((student) => ({ ...student, __jamat: jamat, __district: district }))
+    ));
+  }), []);
+
+  const globalStudents = useMemo(() => {
+    const query = globalSearchQuery.trim().toLowerCase();
+    return allStudents.filter((student) => {
+      const matchesBlood = !globalBloodGroup || student.bloodGroup === globalBloodGroup;
+      const matchesSearch = !query || [
+        student.name, student.father, student.village, student.post,
+      student.thana, student.district, student.__jamat, student.dakhila,
+      student.bloodGroup, student.studyPeriod, student.mobile,
+      ].some((value) => value != null && String(value).toLowerCase().includes(query));
+      return matchesBlood && matchesSearch;
+    });
+  }, [allStudents, globalSearchQuery, globalBloodGroup]);
 
   // Current list of students to show
   const currentStudents = useMemo(() => {
@@ -109,60 +146,88 @@ export default function FuzalayeJamiaScreen() {
     return list;
   }, [selectedJamat, selectedDistrict, searchQuery]);
 
+  useEffect(() => {
+    let active = true;
+    const photoStudents = selectedJamat && selectedDistrict
+      ? currentStudents
+      : (globalSearchQuery.trim() || globalBloodGroup ? globalStudents : []);
+    const names = [...new Set(photoStudents.map((student) => student.name).filter(Boolean))];
+    if (!names.length) {
+      return () => { active = false; };
+    }
+    const query = names.map((name) => `name=${encodeURIComponent(name)}`).join('&');
+    fetch(`${API_ENDPOINTS.FUZALAYE_PROFILE_IMAGES}?${query}`)
+      .then((response) => (response.ok ? response.json() : {}))
+      .then((images) => { if (active) setProfileImages(images || {}); })
+      .catch(() => { if (active) setProfileImages({}); });
+    return () => { active = false; };
+  }, [currentStudents, globalStudents, globalSearchQuery, globalBloodGroup, selectedJamat, selectedDistrict]);
+
   const renderPersonCard = (person, index) => {
+    const recordKey = `student-${person.__jamat || selectedJamat}-${person.district || person.__district || selectedDistrict}-${person.dakhila || index}`;
+    const viewPerson = applyCorrections(person, 'student', recordKey, correctionOverrides);
+    const displayMobile = viewPerson.mobileOverride ? [viewPerson.mobileOverride] : viewPerson.mobile;
     return (
       <TouchableOpacity
         key={index}
         activeOpacity={0.7}
-        onPress={() => handleNamePress(person)}
+        onPress={() => handleNamePress(viewPerson)}
         style={[styles.personCardOuter, { backgroundColor: colors.blueCardBg, borderColor: colors.blueCardBorder }]}
       >
         <View style={[styles.personCardInner, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
           <View style={styles.personNameRow}>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.personName, { color: colors.text }]}>{person.name}</Text>
-              {person.dakhila ? (
+              <Text style={[styles.personName, { color: colors.text }]}>{viewPerson.name}</Text>
+              {person.__jamat ? <Text style={[styles.dakhilaText, { color: colors.textSecondary }]}>{person.__jamat} • {person.__district}</Text> : null}
+              {viewPerson.dakhila ? (
                 <Text style={[styles.dakhilaText, { color: colors.textSecondary }]}>
-                  দাখিলা নং: {person.dakhila}
+                  দাখিলা নং: {viewPerson.dakhila}
                 </Text>
               ) : null}
             </View>
-            <Ionicons name="person-circle-outline" size={22} color={colors.accentBlue} />
+            {profileImages[person.name] ? (
+              <Image
+                source={{ uri: getImageUri(profileImages[person.name]) }}
+                style={styles.personPhoto}
+              />
+            ) : (
+              <Ionicons name="person-circle-outline" size={22} color={colors.accentBlue} />
+            )}
           </View>
 
-          {person.father ? (
+          {viewPerson.father ? (
             <View style={styles.infoRow}>
               <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>পিতা: </Text>
-              <Text style={[styles.infoValue, { color: colors.text }]}>{person.father}</Text>
+              <Text style={[styles.infoValue, { color: colors.text }]}>{viewPerson.father}</Text>
             </View>
           ) : null}
 
           <View style={styles.addressContainer}>
-            {person.village ? (
+            {viewPerson.village ? (
               <View style={styles.infoRow}>
                 <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>গ্রাম: </Text>
-                <Text style={[styles.infoValue, { color: colors.text }]}>{person.village}</Text>
+                <Text style={[styles.infoValue, { color: colors.text }]}>{viewPerson.village}</Text>
               </View>
             ) : null}
-            {person.post ? (
+            {viewPerson.post ? (
               <View style={styles.infoRow}>
                 <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>ডাকঘর: </Text>
-                <Text style={[styles.infoValue, { color: colors.text }]}>{person.post}</Text>
+                <Text style={[styles.infoValue, { color: colors.text }]}>{viewPerson.post}</Text>
               </View>
             ) : null}
             <View style={styles.infoRow}>
               <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>থানা: </Text>
               <Text style={[styles.infoValue, { color: colors.text }]}>
-                {person.thana}{person.district ? `, ${person.district}` : ''}
+                {viewPerson.thana}{viewPerson.district ? `, ${viewPerson.district}` : ''}
               </Text>
             </View>
           </View>
 
-          {person.mobile && person.mobile.length > 0 ? (
+          {displayMobile && displayMobile.length > 0 ? (
             <View style={styles.mobileRowWrap}>
               <Text style={[styles.infoLabel, { color: colors.textSecondary }]}>মোবাইল: </Text>
               <View style={styles.mobileButtonsContainer}>
-                {person.mobile.map((mob, mIdx) => {
+                {displayMobile.map((mob, mIdx) => {
                   const raw = (person.rawMobile && person.rawMobile[mIdx]) || mob.replace(/[০-৯]/g, d => "০১২৩৪৫৬৭৮৯".indexOf(d));
                   return (
                     <TouchableOpacity
@@ -184,19 +249,45 @@ export default function FuzalayeJamiaScreen() {
           ) : null}
 
           <View style={styles.tagsRow}>
-            {person.bloodGroup ? (
+            {viewPerson.bloodGroup ? (
               <View style={[styles.tag, { backgroundColor: `${colors.accentAmber}15`, borderColor: `${colors.accentAmber}30` }]}>
                 <Ionicons name="water-outline" size={12} color={colors.accentAmber} />
-                <Text style={[styles.tagText, { color: colors.accentAmber }]}>{person.bloodGroup}</Text>
+                <Text style={[styles.tagText, { color: colors.accentAmber }]}>{viewPerson.bloodGroup}</Text>
               </View>
             ) : null}
-            {person.studyPeriod ? (
+            {viewPerson.studyPeriod ? (
               <View style={[styles.tag, { backgroundColor: `${colors.accentEmerald}15`, borderColor: `${colors.accentEmerald}30` }]}>
                 <Ionicons name="time-outline" size={12} color={colors.accentEmerald} />
-                <Text style={[styles.tagText, { color: colors.accentEmerald }]}>অধ্যায়ন: {person.studyPeriod}</Text>
+                <Text style={[styles.tagText, { color: colors.accentEmerald }]}>অধ্যায়ন: {viewPerson.studyPeriod}</Text>
               </View>
             ) : null}
           </View>
+          <TouchableOpacity
+            onPress={(event) => {
+              event?.stopPropagation?.();
+              setCorrectionRecord({
+                recordType: 'student',
+                recordKey,
+                recordLabel: `${viewPerson.name || 'ছাত্র'} • দাখিলা ${viewPerson.dakhila || 'নেই'}`,
+                snapshot: {
+                  name: viewPerson.name,
+                  father: viewPerson.father,
+                  dakhila: viewPerson.dakhila,
+                  mobile: (viewPerson.mobileOverride || viewPerson.mobile || []).toString(),
+                  village: viewPerson.village,
+                  post: viewPerson.post,
+                  thana: viewPerson.thana,
+                  district: viewPerson.district,
+                  bloodGroup: viewPerson.bloodGroup,
+                  studyPeriod: viewPerson.studyPeriod,
+                },
+              });
+            }}
+            style={styles.correctionLink}
+          >
+            <Ionicons name="create-outline" size={13} color={colors.accentBlue} />
+            <Text style={[styles.correctionLinkText, { color: colors.accentBlue }]}>ভুল দেখলে সংশোধন জানান</Text>
+          </TouchableOpacity>
         </View>
       </TouchableOpacity>
     );
@@ -280,6 +371,37 @@ export default function FuzalayeJamiaScreen() {
                 নিচের যেকোনো জামাত বা বিভাগ নির্বাচন করে ফারেগীন ছাত্রদের তালিকা দেখুন
               </Text>
             </View>
+
+            <View style={[styles.searchBox, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+              <Ionicons name="search" size={18} color={colors.textSecondary} />
+              <TextInput
+                style={[styles.searchInput, { color: colors.text }]}
+                placeholder="সারা তালিকায় নাম, দাখিলা, জেলা দিয়ে খুঁজুন..."
+                placeholderTextColor={colors.textSecondary}
+                value={globalSearchQuery}
+                onChangeText={setGlobalSearchQuery}
+              />
+              {globalSearchQuery ? <TouchableOpacity onPress={() => setGlobalSearchQuery('')}><Ionicons name="close-circle" size={18} color={colors.textSecondary} /></TouchableOpacity> : null}
+            </View>
+            <Text style={[styles.globalFilterLabel, { color: colors.text }]}>রক্তের গ্রুপ দিয়ে filter</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bloodFilters}>
+              {['', 'A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'].map((group) => (
+                <TouchableOpacity
+                  key={group || 'all'}
+                  onPress={() => setGlobalBloodGroup(group)}
+                  style={[styles.bloodFilterChip, { backgroundColor: globalBloodGroup === group ? colors.accentAmber : colors.inputBg, borderColor: globalBloodGroup === group ? colors.accentAmber : colors.cardBorder }]}
+                >
+                  <Text style={{ color: globalBloodGroup === group ? '#fff' : colors.textSecondary, fontSize: 12, fontWeight: '800' }}>{group || 'সব'}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            {(globalSearchQuery.trim() || globalBloodGroup) ? (
+              <View style={[styles.globalResultsBox, { backgroundColor: colors.blueCardBg, borderColor: colors.blueCardBorder }]}>
+                <Text style={[styles.globalResultsTitle, { color: colors.text }]}>সারা তালিকায় ফলাফল: {globalStudents.length} জন</Text>
+                {globalStudents.slice(0, 100).map((person, index) => renderPersonCard(person, index))}
+                {globalStudents.length > 100 ? <Text style={[styles.globalResultsMore, { color: colors.textSecondary }]}>আরও ফলাফল আছে—search আরও নির্দিষ্ট করুন</Text> : null}
+              </View>
+            ) : null}
 
             <View style={styles.jamatList}>
               {allJamats.map((jamat, index) => {
@@ -496,6 +618,12 @@ export default function FuzalayeJamiaScreen() {
 
         <View style={{ height: 60 }} />
       </ScrollView>
+      <DataCorrectionModal
+        visible={Boolean(correctionRecord)}
+        onClose={() => setCorrectionRecord(null)}
+        onSubmitted={(correction) => setCorrectionOverrides((current) => mergeCorrection(current, correction))}
+        {...(correctionRecord || {})}
+      />
     </View>
   );
 }
@@ -776,6 +904,38 @@ const styles = StyleSheet.create({
     fontSize: 13,
     paddingVertical: 2,
   },
+  globalFilterLabel: {
+    fontSize: 13,
+    fontWeight: '800',
+    marginTop: 2,
+    marginBottom: 6,
+  },
+  bloodFilters: {
+    gap: 8,
+    paddingBottom: 12,
+  },
+  bloodFilterChip: {
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  globalResultsBox: {
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 10,
+    marginBottom: 16,
+  },
+  globalResultsTitle: {
+    fontSize: 14,
+    fontWeight: '900',
+    marginBottom: 8,
+  },
+  globalResultsMore: {
+    fontSize: 12,
+    textAlign: 'center',
+    paddingVertical: 8,
+  },
   personCardOuter: {
     borderRadius: 20,
     padding: 2,
@@ -842,6 +1002,9 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
   },
+  correctionLink: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 10, alignSelf: 'flex-start' },
+  correctionLinkText: { fontSize: 11, fontWeight: '700' },
+  personPhoto: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#E5E7EB' },
   infoLabel: {
     fontSize: 13,
     fontWeight: '700',

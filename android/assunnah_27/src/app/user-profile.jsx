@@ -393,6 +393,10 @@ export default function UserProfileScreen() {
         return name || (profileUser.email ? profileUser.email.split('@')[0] : 'ব্যবহারকারী');
     };
 
+    const isOwnProfile = Boolean(
+        user && profileUser && String(user.id) === String(profileUser.id)
+    );
+
     if (loading) {
         return (
             <View style={[styles.container, { backgroundColor: colors.background }]}>

@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View, ScrollView, useColorScheme, TouchableOpacity } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, Text, View, ScrollView, useColorScheme, TouchableOpacity, Image, ImageBackground, Modal, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -136,15 +137,27 @@ const sections = [
   },
 ];
 
+const BROCHURE_PAGES = [
+  require('../../assets/expo.icon/Assets/images/jamia-parichiti/page-1.jpg'),
+  require('../../assets/expo.icon/Assets/images/jamia-parichiti/page-2.jpg'),
+  require('../../assets/expo.icon/Assets/images/jamia-parichiti/page-3.jpg'),
+  require('../../assets/expo.icon/Assets/images/jamia-parichiti/page-4.jpg'),
+  require('../../assets/expo.icon/Assets/images/jamia-parichiti/page-5.jpg'),
+];
+const STUDENT_MAP = require('../../assets/expo.icon/Assets/images/jamia-parichiti/student-map.jpg');
+
+const JAMIA_COVER = require('../../assets/expo.icon/Assets/images/dji_0301.jpg');
+
 export default function JamiaParichitiScreen() {
   const scheme = useColorScheme();
   const isDark = scheme === 'dark';
   const colors = Colors[isDark ? 'dark' : 'light'];
   const insets = useSafeAreaInsets();
   const router = useRouter();
-
-  const getColorBg = (key) => colors[key] || colors.blueCardBg;
-  const getColorBorder = (key) => colors[key.replace('Bg', 'Border')] || colors.blueCardBorder;
+  const { width, height } = useWindowDimensions();
+  const pageWidth = Math.max(280, width - 24);
+  const pageHeight = pageWidth * (1243 / 915);
+  const [mapVisible, setMapVisible] = useState(false);
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -168,14 +181,46 @@ export default function JamiaParichitiScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Hero Section */}
-        <View style={[styles.heroOuter, { backgroundColor: colors.blueCardBg, borderColor: colors.blueCardBorder }]}>
-          <View style={[styles.heroInner, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
-            <View style={[styles.heroIconContainer, { backgroundColor: `${colors.accentBlue}15`, borderColor: `${colors.accentBlue}30` }]}>
-              <Ionicons name="school" size={36} color={colors.accentBlue} />
+        {BROCHURE_PAGES.map((page, index) => (
+          <View key={`brochure-${index}`}>
+            <View style={styles.pageWrap}>
+              <Image
+                source={page}
+                style={[styles.pageImage, { width: pageWidth, height: pageHeight }]}
+                resizeMode="contain"
+                accessibilityLabel={`জামিয়া পরিচিতি পৃষ্ঠা ${index + 1}`}
+              />
             </View>
-            <Text style={[styles.heroTitle, { color: colors.text }]}>জামিয়াতুস সুন্নাহ</Text>
-            <Text style={[styles.heroSubtitle, { color: colors.textSecondary }]}>একটি ঐতিহ্যবাহী দীনি শিক্ষাপ্রতিষ্ঠান</Text>
+          </View>
+        ))}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => setMapVisible(true)}
+          style={[styles.mapCard, { width: pageWidth }]}
+        >
+          <Image source={STUDENT_MAP} style={styles.mapPreview} resizeMode="contain" />
+        </TouchableOpacity>
+
+        <View style={{ display: 'none' }}>
+        <View style={[styles.coverOuter, { backgroundColor: '#DDF4FF', borderColor: '#8AD5F2' }]}>
+          <View style={[styles.coverFrame, { borderColor: '#B9E8FA', backgroundColor: colors.card }]}>
+            <ImageBackground source={JAMIA_COVER} style={styles.coverImage} imageStyle={styles.coverImageRadius}>
+              <View style={styles.coverImageShade} />
+              <View style={styles.coverImageBadge}>
+                <Ionicons name="school-outline" size={26} color="#FFFFFF" />
+              </View>
+            </ImageBackground>
+            <View style={[styles.coverTitlePanel, { backgroundColor: colors.card }]}>
+              <Text style={[styles.coverKicker, { color: '#1684A8' }]}>জামিয়ার সংক্ষিপ্ত</Text>
+              <Text style={[styles.coverTitle, { color: colors.text }]}>পরিচিতি ও কার্যক্রম</Text>
+              <View style={styles.coverOrnament}>
+                <View style={styles.coverOrnamentLine} />
+                <Ionicons name="diamond-outline" size={16} color="#1684A8" />
+                <View style={styles.coverOrnamentLine} />
+              </View>
+              <Text style={[styles.coverSubtitle, { color: colors.textSecondary }]}>জামিয়াতুস সুন্নাহ</Text>
+              <Text style={[styles.coverLocation, { color: colors.textMuted }]}>দক্ষিণকান্দি, বাহাদুরপুর, শিবচর, মাদারীপুর</Text>
+            </View>
           </View>
         </View>
 
@@ -186,15 +231,15 @@ export default function JamiaParichitiScreen() {
               style={[
                 styles.sectionOuterCard,
                 {
-                  backgroundColor: getColorBg(section.colorBg),
-                  borderColor: getColorBorder(section.colorBorder),
+                  backgroundColor: '#E7F7FF',
+                  borderColor: '#9BDCF3',
                 },
               ]}
             >
               <View
                 style={[
                   styles.sectionInnerCard,
-                  { backgroundColor: colors.card, borderColor: colors.cardBorder },
+                  { backgroundColor: colors.card, borderColor: '#C9ECF8' },
                 ]}
               >
                 {/* Section Header */}
@@ -202,12 +247,12 @@ export default function JamiaParichitiScreen() {
                   <View
                     style={[
                       styles.sectionIconBadge,
-                      { backgroundColor: `${section.color}15`, borderColor: `${section.color}30` },
+                      { backgroundColor: '#E1F5FC', borderColor: '#A6DEEF' },
                     ]}
                   >
-                    <Ionicons name={section.icon} size={22} color={section.color} />
+                    <Ionicons name={section.icon} size={22} color="#1684A8" />
                   </View>
-                  <Text style={[styles.sectionTitle, { color: colors.text }]}>{section.title}</Text>
+                  <Text style={[styles.sectionTitle, { color: '#075985' }]}>{section.title}</Text>
                 </View>
 
                 {/* Section Content */}
@@ -218,8 +263,8 @@ export default function JamiaParichitiScreen() {
                 {/* Subsections (if any) */}
                 {section.subsections?.map((sub, index) => (
                   <View key={index} style={styles.subsectionWrapper}>
-                    <View style={[styles.subsectionDivider, { backgroundColor: colors.inputBorder }]} />
-                    <Text style={[styles.subsectionTitle, { color: colors.text }]}>{sub.subTitle}</Text>
+                    <View style={[styles.subsectionDivider, { backgroundColor: '#BFE7F4' }]} />
+                    <Text style={[styles.subsectionTitle, { color: '#0E7490' }]}>{sub.subTitle}</Text>
                     <Text style={[styles.sectionContent, { color: colors.textSecondary }]}>
                       {sub.subContent}
                     </Text>
@@ -242,7 +287,21 @@ export default function JamiaParichitiScreen() {
 
         {/* Bottom spacing */}
         <View style={{ height: 60 }} />
+        </View>
       </ScrollView>
+
+      <Modal visible={mapVisible} animationType="fade" transparent onRequestClose={() => setMapVisible(false)}>
+        <View style={styles.mapModalBackdrop}>
+          <View style={styles.mapModalHeader}>
+            <TouchableOpacity onPress={() => setMapVisible(false)} style={styles.mapCloseButton}>
+              <Ionicons name="close" size={24} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+          <ScrollView style={styles.mapModalScroll} contentContainerStyle={styles.mapModalContent} maximumZoomScale={2} minimumZoomScale={1} centerContent>
+            <Image source={STUDENT_MAP} style={{ width: width - 20, height: height - 150 }} resizeMode="contain" />
+          </ScrollView>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -284,8 +343,132 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
+    paddingHorizontal: 12,
+    paddingTop: 14,
+    paddingBottom: 40,
+  },
+  pageWrap: {
+    marginBottom: 12,
+    borderRadius: 7,
+    overflow: 'hidden',
+    shadowColor: '#1684A8',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.14,
+    shadowRadius: 5,
+    elevation: 3,
+  },
+  pageImage: {
+    backgroundColor: '#FFFFFF',
+  },
+  mapCard: {
+    marginBottom: 14,
+  },
+  mapPreview: {
+    width: '100%',
+    height: 210,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+  },
+  mapModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(4, 20, 31, 0.96)',
+    paddingTop: 42,
+  },
+  mapModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+    gap: 10,
+  },
+  mapCloseButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.14)',
+  },
+  mapModalScroll: { flex: 1 },
+  mapModalContent: { alignItems: 'center', justifyContent: 'center', paddingBottom: 24 },
+  coverOuter: {
+    borderRadius: 24,
+    padding: 4,
+    borderWidth: 1,
+    marginBottom: 18,
+    shadowColor: '#1684A8',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.16,
+    shadowRadius: 12,
+    elevation: 4,
+  },
+  coverFrame: {
+    borderRadius: 20,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  coverImage: {
+    height: 215,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  coverImageRadius: {
+    borderTopLeftRadius: 19,
+    borderTopRightRadius: 19,
+  },
+  coverImageShade: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(3, 45, 65, 0.22)',
+  },
+  coverImageBadge: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.75)',
+    backgroundColor: 'rgba(8, 92, 122, 0.68)',
+  },
+  coverTitlePanel: {
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 20,
+    borderTopWidth: 5,
+    borderTopColor: '#BCEBFA',
+  },
+  coverKicker: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  coverTitle: {
+    fontSize: 24,
+    fontWeight: '900',
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  coverSubtitle: {
+    fontSize: 16,
+    fontWeight: '900',
+    marginTop: 5,
+  },
+  coverLocation: {
+    fontSize: 11,
+    textAlign: 'center',
+    marginTop: 5,
+  },
+  coverOrnament: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 8,
+  },
+  coverOrnamentLine: {
+    width: 44,
+    height: 1,
+    backgroundColor: '#8AD5F2',
   },
   heroOuter: {
     borderRadius: 24,
@@ -333,21 +516,24 @@ const styles = StyleSheet.create({
     padding: 2.5,
     borderWidth: 1,
     elevation: 2,
-    shadowColor: '#000',
+    shadowColor: '#1684A8',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
+    shadowOpacity: 0.08,
     shadowRadius: 6,
   },
   sectionInnerCard: {
     borderRadius: 17,
-    padding: 16,
+    padding: 17,
     borderWidth: 1,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    marginBottom: 12,
+    marginBottom: 13,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#D7F0F7',
   },
   sectionIconBadge: {
     width: 40,
@@ -361,12 +547,13 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '900',
     flex: 1,
-    fontStyle: 'italic',
+    lineHeight: 22,
   },
   sectionContent: {
-    fontSize: 13,
-    lineHeight: 24,
+    fontSize: 13.5,
+    lineHeight: 25,
     fontWeight: '500',
+    flexShrink: 1,
   },
   subsectionWrapper: {
     marginTop: 8,
@@ -379,7 +566,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     marginBottom: 8,
-    fontStyle: 'italic',
+    lineHeight: 21,
   },
   footerCard: {
     borderRadius: 20,
@@ -400,6 +587,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontWeight: '600',
     flex: 1,
-    fontStyle: 'italic',
+    flexShrink: 1,
   },
 });

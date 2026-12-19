@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { getShortPostTypography } from '../constants/postThemes';
 import { getTextDirection } from '../utils/textDirection';
-import { hasMarkdownOrEmbeds, extractSocialEmbeds } from '../utils/socialEmbed';
+import { hasMarkdownOrEmbeds, extractSocialEmbeds, removeSocialEmbedUrls } from '../utils/socialEmbed';
 import ExpandableText from './ExpandableText';
 import ArticleRenderer from './ArticleRenderer';
 import SocialEmbedCard from './SocialEmbedCard';
@@ -115,7 +115,7 @@ export default function StyledPostContent({
               },
             ]}
           >
-            {text.trim()}
+            {removeSocialEmbedUrls(text)}
           </Text>
         </LinearGradient>
         {embeds.length > 0 && (

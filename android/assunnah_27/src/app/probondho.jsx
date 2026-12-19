@@ -1,17 +1,31 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, ScrollView, useColorScheme, TouchableOpacity, Dimensions } from 'react-native';
+import { StyleSheet, Text, View, ScrollView, useColorScheme, TouchableOpacity, Image, Share, Alert } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Colors } from '../constants/theme';
 import { articles } from '../data/probondho-data';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+import { existingArticlePages, mediaArticles } from '../data/probondho-media';
 
 // ======================= প্রবন্ধ রিডার কম্পোনেন্ট =======================
 
 function ArticleReader({ article, onBack, colors }) {
   const [fontSize, setFontSize] = useState(15);
+  const [readerMode, setReaderMode] = useState(article.pages ? 'image' : 'text');
+  const articleText = article.fullText ? article.fullText.join('\n\n') : '';
+
+  const copyArticle = async () => {
+    await Clipboard.setStringAsync(articleText);
+    Alert.alert('কপি হয়েছে', 'প্রবন্ধের লেখা কপি হয়েছে।');
+  };
+
+  const shareArticle = async () => {
+    await Share.share({
+      title: article.title,
+      message: `${article.title}\n\n${articleText}`,
+    });
+  };
 
   const increaseFontSize = () => {
     if (fontSize < 22) setFontSize(fontSize + 1);
@@ -109,8 +123,52 @@ function ArticleReader({ article, onBack, colors }) {
           </View>
         </View>
 
-        {/* মূল প্রবন্ধের অনুচ্ছেদসমূহ */}
-        <View style={styles.articleBody}>
+        {article.pages && article.fullText ? (
+          <View
+            style={[styles.readerModeSwitch, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder }]}
+          >
+            {[
+              ['image', 'মূল পৃষ্ঠা'],
+              ['text', 'লেখা আকারে'],
+            ].map(([mode, label]) => (
+              <TouchableOpacity
+                key={mode}
+                onPress={() => setReaderMode(mode)}
+                style={[styles.readerModeButton, readerMode === mode && { backgroundColor: article.color }]}
+              >
+                <Text style={[styles.readerModeText, { color: readerMode === mode ? '#FFF' : colors.textSecondary }]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : null}
+
+        {article.fullText && readerMode === 'text' ? (
+          <View style={styles.articleActions}>
+            <TouchableOpacity
+              onPress={copyArticle}
+              style={[styles.articleActionButton, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder }]}
+            >
+              <Ionicons name="copy-outline" size={16} color={colors.text} />
+              <Text style={[styles.articleActionText, { color: colors.text }]}>কপি</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={shareArticle}
+              style={[styles.articleActionButton, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder }]}
+            >
+              <Ionicons name="share-social-outline" size={16} color={colors.text} />
+              <Text style={[styles.articleActionText, { color: colors.text }]}>শেয়ার</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {/* PDF-এর page image বা text article */}
+        {article.pages && readerMode === 'image' ? (
+          <View style={styles.mediaPages}>
+            {article.pages.map((page, index) => (
+              <Image key={index} source={page} style={styles.mediaPage} resizeMode="contain" />
+            ))}
+          </View>
+        ) : <View style={styles.articleBody}>
           {article.fullText && article.fullText.map((paragraph, index) => {
             const trimmed = paragraph.trim();
 
@@ -160,7 +218,7 @@ function ArticleReader({ article, onBack, colors }) {
               </Text>
             );
           })}
-        </View>
+        </View>}
 
         {/* সমাপ্তি কার্ড */}
         <View style={[styles.footerCard, { backgroundColor: `${article.color}10`, borderColor: `${article.color}25` }]}>
@@ -194,12 +252,16 @@ export default function ProbondhoScreen() {
   const [view, setView] = useState('main'); // 'main' | 'detail'
   const [selectedArticle, setSelectedArticle] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const allArticles = [
+    ...articles.map(article => ({ ...article, pages: existingArticlePages[article.title] })),
+    ...mediaArticles,
+  ];
 
-  const categories = ['all', 'দ্বীন ও আদর্শ', 'ইতিহাস ও ঐতিহ্য', 'আকাইদ ও কালাম', 'ইতিহাস', 'দ্বীন ও ঈমান', 'নারী ও সমাজ', 'স্মৃতি', 'কবিতা'];
+  const categories = ['all', ...new Set(allArticles.map(article => article.category).filter(Boolean))];
 
   const filteredArticles = selectedCategory === 'all'
-    ? articles
-    : articles.filter(a => a.category === selectedCategory);
+    ? allArticles
+    : allArticles.filter(a => a.category === selectedCategory);
 
   const handleArticlePress = (article) => {
     setSelectedArticle(article);
@@ -248,7 +310,7 @@ export default function ProbondhoScreen() {
           <Text style={[styles.headerTitle, { color: colors.text }]}>বিষয়ভিত্তিক প্রবন্ধ</Text>
         </View>
         <View style={[styles.articleCountBadge, { backgroundColor: `${colors.accentPurple}15` }]}>
-          <Text style={[styles.articleCountBadgeText, { color: colors.accentPurple }]}>{articles.length}</Text>
+          <Text style={[styles.articleCountBadgeText, { color: colors.accentPurple }]}>{allArticles.length}</Text>
         </View>
       </View>
 
@@ -643,6 +705,52 @@ const styles = StyleSheet.create({
   articleBody: {
     paddingHorizontal: 2,
     marginBottom: 20,
+  },
+  mediaPages: {
+    gap: 12,
+    marginBottom: 20,
+  },
+  mediaPage: {
+    width: '100%',
+    height: undefined,
+    aspectRatio: 732 / 1061,
+    backgroundColor: '#FFF',
+  },
+  readerModeSwitch: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 3,
+    marginBottom: 14,
+  },
+  readerModeButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 9,
+    paddingVertical: 9,
+  },
+  readerModeText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  articleActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 14,
+  },
+  articleActionButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  articleActionText: {
+    fontSize: 12,
+    fontWeight: '800',
   },
   paragraphText: {
     fontWeight: '500',

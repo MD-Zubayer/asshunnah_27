@@ -1,3 +1,4 @@
+import json
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from .models import Article, ArticleReaction, ArticleComment, ArticleView, ArticleShare
@@ -67,7 +68,7 @@ class ArticleSerializer(serializers.ModelSerializer):
             'id', 'user', 'content', 'summary', 'image', 'image_url',
             'background_theme', 'is_published', 'reaction_count', 'comment_count',
             'view_count', 'share_count', 'user_reaction', 'reaction_counts',
-            'created_at', 'updated_at'
+            'audience_mode', 'audience_account_types', 'created_at', 'updated_at'
         ]
         read_only_fields = ['id', 'user', 'created_at', 'updated_at']
 
@@ -117,7 +118,10 @@ class ArticleCreateSerializer(serializers.ModelSerializer):
     """Serializer for creating articles"""
     class Meta:
         model = Article
-        fields = ['id', 'content', 'image', 'background_theme', 'is_published']
+        fields = [
+            'id', 'content', 'image', 'background_theme', 'is_published',
+            'audience_mode', 'audience_account_types'
+        ]
         read_only_fields = ['id']
 
     def validate_content(self, value):
@@ -127,6 +131,31 @@ class ArticleCreateSerializer(serializers.ModelSerializer):
             if not is_safe:
                 raise serializers.ValidationError("এই পোস্টটি আমাদের নির্দেশিকা লঙ্ঘন করে। অনুগ্রহ করে শালীন পোস্ট করুন।")
         return value
+
+    def validate(self, attrs):
+        mode = attrs.get('audience_mode', 'public')
+        types = attrs.get('audience_account_types') or []
+        if isinstance(types, str):
+            try:
+                types = json.loads(types)
+            except (TypeError, ValueError):
+                raise serializers.ValidationError({'audience_account_types': 'Audience list সঠিক নয়।'})
+        if not isinstance(types, list):
+            raise serializers.ValidationError({'audience_account_types': 'Audience list সঠিক নয়।'})
+        allowed = {'jamia_faregin', 'current_student', 'jamia_ustad', 'general_user'}
+        normalized = {
+            'jamia_faregin' if item == 'takmil_student' else
+            'general_user' if item == 'non_takmil_student' else item
+            for item in types
+        }
+        if normalized - allowed:
+            raise serializers.ValidationError({'audience_account_types': 'সঠিক account type নির্বাচন করুন।'})
+        if mode in {'selected', 'selected_followers'} and not normalized:
+            raise serializers.ValidationError({'audience_account_types': 'কমপক্ষে একটি account type নির্বাচন করুন।'})
+        if mode not in dict(Article.AUDIENCE_MODE_CHOICES):
+            raise serializers.ValidationError({'audience_mode': 'সঠিক audience নির্বাচন করুন।'})
+        attrs['audience_account_types'] = sorted(normalized)
+        return attrs
 
 
 class ArticleShareSerializer(serializers.ModelSerializer):

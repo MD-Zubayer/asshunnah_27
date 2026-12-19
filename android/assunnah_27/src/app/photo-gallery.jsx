@@ -1,9 +1,27 @@
-import { StyleSheet, Text, View, SectionList, useColorScheme, TouchableOpacity, Modal, StatusBar, Image } from 'react-native';
+import { StyleSheet, Text, View, SectionList, FlatList, useColorScheme, TouchableOpacity, Modal, StatusBar, Image, Alert, Platform, useWindowDimensions, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { Asset } from 'expo-asset';
+import { Image as ExpoImage } from 'expo-image';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Colors } from '../constants/theme';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { API_ENDPOINTS } from '../constants/api';
+import { useAuth } from '../context/AuthContext';
+
+const getImageSource = (source) => (
+  typeof source === 'string' ? { uri: source } : source
+);
+
+// These entries remain bundled so the gallery remains useful offline.
+const LOCAL_GALLERY_NAMES = new Set([
+  'মাদ্রাসা ১', 'মাদ্রাসা ২', 'মাদ্রাসা ৪', 'মাদ্রাসা ৭', 'মাদ্রাসা ৮', 'মাদ্রাসা ১০', 'মাদ্রাসা ১১',
+  'ড্রোন দৃশ্য ২', 'ড্রোন দৃশ্য ৬', 'ড্রোন দৃশ্য ১৪', 'ড্রোন দৃশ্য ১৯', 'ড্রোন দৃশ্য ২৫', 'ড্রোন দৃশ্য ২৬', 'ড্রোন দৃশ্য ২৭',
+  'ক্যাম্পাস স্মৃতি ২', 'ক্যাম্পাস স্মৃতি ৬', 'ক্যাম্পাস স্মৃতি ১০', 'ক্যাম্পাস স্মৃতি ১৭', 'ক্যাম্পাস স্মৃতি ২৪',
+  'ক্যাম্পাস স্মৃতি ৩১', 'ক্যাম্পাস স্মৃতি ৩৮', 'ক্যাম্পাস স্মৃতি ৪৩', 'ক্যাম্পাস স্মৃতি ৪৭', 'ক্যাম্পাস স্মৃতি ৫০',
+]);
 
 const CARD_GAP = 12;
 const imageCategories = [
@@ -15,17 +33,11 @@ const imageCategories = [
     images: [
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/madrasa1.jpg'), file: require('../../assets/expo.icon/Assets/images/madrasa1.jpg'), name: 'মাদ্রাসা ১' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/madrasa2.jpg'), file: require('../../assets/expo.icon/Assets/images/madrasa2.jpg'), name: 'মাদ্রাসা ২' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/madrasa3.jpg'), file: require('../../assets/expo.icon/Assets/images/madrasa3.jpg'), name: 'মাদ্রাসা ৩' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/madrasa4.jpg'), file: require('../../assets/expo.icon/Assets/images/madrasa4.jpg'), name: 'মাদ্রাসা ৪' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/madrasa7.jpg'), file: require('../../assets/expo.icon/Assets/images/madrasa7.jpg'), name: 'মাদ্রাসা ৭' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/madrasa8.jpg'), file: require('../../assets/expo.icon/Assets/images/madrasa8.jpg'), name: 'মাদ্রাসা ৮' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/madrasa9.jpg'), file: require('../../assets/expo.icon/Assets/images/madrasa9.jpg'), name: 'মাদ্রাসা ৯' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/madrasa10.jpg'), file: require('../../assets/expo.icon/Assets/images/madrasa10.jpg'), name: 'মাদ্রাসা ১০' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/madrasa11.jpg'), file: require('../../assets/expo.icon/Assets/images/madrasa11.jpg'), name: 'মাদ্রাসা ১১' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/madrasa88.jpg'), file: require('../../assets/expo.icon/Assets/images/madrasa88.jpg'), name: 'মাদ্রাসা ৮৮' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/madrada5.jpg'), file: require('../../assets/expo.icon/Assets/images/madrada5.jpg'), name: 'মাদ্রাসা ৫' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/madrasa444.jpg'), file: require('../../assets/expo.icon/Assets/images/madrasa444.jpg'), name: 'মাদ্রাসা ৪৪৪' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/madrasa99.jpg'), file: require('../../assets/expo.icon/Assets/images/madrasa99.jpg'), name: 'মাদ্রাসা ৯৯' },
     ],
   },
   {
@@ -34,37 +46,13 @@ const imageCategories = [
     icon: 'airplane-outline',
     color: '#0284C7',
     images: [
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0285.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0285.jpg'), name: 'ড্রোন দৃশ্য ১' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0286.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0286.jpg'), name: 'ড্রোন দৃশ্য ২' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0287.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0287.jpg'), name: 'ড্রোন দৃশ্য ৩' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0288.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0288.jpg'), name: 'ড্রোন দৃশ্য ৪' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0289.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0289.jpg'), name: 'ড্রোন দৃশ্য ৫' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0296.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0296.jpg'), name: 'ড্রোন দৃশ্য ৬' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0297.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0297.jpg'), name: 'ড্রোন দৃশ্য ৭' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0298.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0298.jpg'), name: 'ড্রোন দৃশ্য ৮' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0299.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0299.jpg'), name: 'ড্রোন দৃশ্য ৯' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0300.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0300.jpg'), name: 'ড্রোন দৃশ্য ১০' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0301.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0301.jpg'), name: 'ড্রোন দৃশ্য ১১' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0302.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0302.jpg'), name: 'ড্রোন দৃশ্য ১২' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0303.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0303.jpg'), name: 'ড্রোন দৃশ্য ১৩' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0304.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0304.jpg'), name: 'ড্রোন দৃশ্য ১৪' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0305.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0305.jpg'), name: 'ড্রোন দৃশ্য ১৫' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0307.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0307.jpg'), name: 'ড্রোন দৃশ্য ১৬' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0308.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0308.jpg'), name: 'ড্রোন দৃশ্য ১৭' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0309.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0309.jpg'), name: 'ড্রোন দৃশ্য ১৮' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0312.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0312.jpg'), name: 'ড্রোন দৃশ্য ১৯' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0313.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0313.jpg'), name: 'ড্রোন দৃশ্য ২০' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0314.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0314.jpg'), name: 'ড্রোন দৃশ্য ২১' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0315.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0315.jpg'), name: 'ড্রোন দৃশ্য ২২' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0316.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0316.jpg'), name: 'ড্রোন দৃশ্য ২৩' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0317.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0317.jpg'), name: 'ড্রোন দৃশ্য ২৪' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0318.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0318.jpg'), name: 'ড্রোন দৃশ্য ২৫' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0341.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0341.jpg'), name: 'ড্রোন দৃশ্য ২৬' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0350.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0350.jpg'), name: 'ড্রোন দৃশ্য ২৭' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0351.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0351.jpg'), name: 'ড্রোন দৃশ্য ২৮' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0352.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0352.jpg'), name: 'ড্রোন দৃশ্য ২৯' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0353.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0353.jpg'), name: 'ড্রোন দৃশ্য ৩০' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/dji_0354.jpg'), file: require('../../assets/expo.icon/Assets/images/dji_0354.jpg'), name: 'ড্রোন দৃশ্য ৩১' },
     ],
   },
   {
@@ -73,57 +61,16 @@ const imageCategories = [
     icon: 'camera-outline',
     color: '#059669',
     images: [
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_01.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_01.jpg'), name: 'ক্যাম্পাস স্মৃতি ১' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_02.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_02.jpg'), name: 'ক্যাম্পাস স্মৃতি ২' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_03.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_03.jpg'), name: 'ক্যাম্পাস স্মৃতি ৩' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_04.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_04.jpg'), name: 'ক্যাম্পাস স্মৃতি ৪' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_05.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_05.jpg'), name: 'ক্যাম্পাস স্মৃতি ৫' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_06.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_06.jpg'), name: 'ক্যাম্পাস স্মৃতি ৬' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_07.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_07.jpg'), name: 'ক্যাম্পাস স্মৃতি ৭' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_08.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_08.jpg'), name: 'ক্যাম্পাস স্মৃতি ৮' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_09.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_09.jpg'), name: 'ক্যাম্পাস স্মৃতি ৯' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_10.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_10.jpg'), name: 'ক্যাম্পাস স্মৃতি ১০' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_11.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_11.jpg'), name: 'ক্যাম্পাস স্মৃতি ১১' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_12.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_12.jpg'), name: 'ক্যাম্পাস স্মৃতি ১২' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_13.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_13.jpg'), name: 'ক্যাম্পাস স্মৃতি ১৩' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_14.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_14.jpg'), name: 'ক্যাম্পাস স্মৃতি ১৪' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_15.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_15.jpg'), name: 'ক্যাম্পাস স্মৃতি ১৫' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_16.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_16.jpg'), name: 'ক্যাম্পাস স্মৃতি ১৬' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_17.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_17.jpg'), name: 'ক্যাম্পাস স্মৃতি ১৭' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_18.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_18.jpg'), name: 'ক্যাম্পাস স্মৃতি ১৮' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_19.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_19.jpg'), name: 'ক্যাম্পাস স্মৃতি ১৯' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_20.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_20.jpg'), name: 'ক্যাম্পাস স্মৃতি ২০' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_21.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_21.jpg'), name: 'ক্যাম্পাস স্মৃতি ২১' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_22.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_22.jpg'), name: 'ক্যাম্পাস স্মৃতি ২২' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_23.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_23.jpg'), name: 'ক্যাম্পাস স্মৃতি ২৩' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_24.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_24.jpg'), name: 'ক্যাম্পাস স্মৃতি ২৪' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_25.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_25.jpg'), name: 'ক্যাম্পাস স্মৃতি ২৫' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_26.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_26.jpg'), name: 'ক্যাম্পাস স্মৃতি ২৬' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_27.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_27.jpg'), name: 'ক্যাম্পাস স্মৃতি ২৭' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_28.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_28.jpg'), name: 'ক্যাম্পাস স্মৃতি ২৮' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_29.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_29.jpg'), name: 'ক্যাম্পাস স্মৃতি ২৯' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_30.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_30.jpg'), name: 'ক্যাম্পাস স্মৃতি ৩০' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_31.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_31.jpg'), name: 'ক্যাম্পাস স্মৃতি ৩১' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_32.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_32.jpg'), name: 'ক্যাম্পাস স্মৃতি ৩২' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_33.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_33.jpg'), name: 'ক্যাম্পাস স্মৃতি ৩৩' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_34.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_34.jpg'), name: 'ক্যাম্পাস স্মৃতি ৩৪' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_35.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_35.jpg'), name: 'ক্যাম্পাস স্মৃতি ৩৫' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_36.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_36.jpg'), name: 'ক্যাম্পাস স্মৃতি ৩৬' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_37.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_37.jpg'), name: 'ক্যাম্পাস স্মৃতি ৩৭' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_38.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_38.jpg'), name: 'ক্যাম্পাস স্মৃতি ৩৮' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_39.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_39.jpg'), name: 'ক্যাম্পাস স্মৃতি ৩৯' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_40.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_40.jpg'), name: 'ক্যাম্পাস স্মৃতি ৪০' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_41.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_41.jpg'), name: 'ক্যাম্পাস স্মৃতি ৪১' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_42.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_42.jpg'), name: 'ক্যাম্পাস স্মৃতি ৪২' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_43.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_43.jpg'), name: 'ক্যাম্পাস স্মৃতি ৪৩' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_44.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_44.jpg'), name: 'ক্যাম্পাস স্মৃতি ৪৪' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_45.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_45.jpg'), name: 'ক্যাম্পাস স্মৃতি ৪৫' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_46.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_46.jpg'), name: 'ক্যাম্পাস স্মৃতি ৪৬' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_47.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_47.jpg'), name: 'ক্যাম্পাস স্মৃতি ৪৭' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_48.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_48.jpg'), name: 'ক্যাম্পাস স্মৃতি ৪৮' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_49.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_49.jpg'), name: 'ক্যাম্পাস স্মৃতি ৪৯' },
       { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_50.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_50.jpg'), name: 'ক্যাম্পাস স্মৃতি ৫০' },
-      { thumb: require('../../assets/expo.icon/Assets/images/thumbs/jamia_album_51.jpg'), file: require('../../assets/expo.icon/Assets/images/jamia_album_51.jpg'), name: 'ক্যাম্পাস স্মৃতি ৫১' },
     ],
   },
   {
@@ -201,19 +148,19 @@ const chunkArray = (items, size) => {
   return result;
 };
 
-function GalleryImage({ source, label }) {
+function GalleryImage({ source, title }) {
   return (
     <View style={styles.imageCardContent}>
       <Image
-        source={source}
+        source={getImageSource(source)}
         style={styles.galleryImage}
         resizeMode="cover"
       />
-      <View style={styles.imageOverlay}>
-        <Text style={styles.imageLabel} numberOfLines={1}>
-          {label}
-        </Text>
-      </View>
+      {title ? (
+        <View style={styles.imageTitleOverlay}>
+          <Text style={styles.imageTitleText} numberOfLines={2}>{title}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -224,24 +171,167 @@ export default function GalleryScreen() {
   const colors = Colors[isDark ? 'dark' : 'light'];
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const { token } = useAuth();
+  const canManageGallery = true;
 
   const [selectedImage, setSelectedImage] = useState(null);
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const [modalVisible, setModalVisible] = useState(false);
+  const [remoteImages, setRemoteImages] = useState([]);
+  const [managedTitles, setManagedTitles] = useState({});
+  const [titleModalVisible, setTitleModalVisible] = useState(false);
+  const [titleTarget, setTitleTarget] = useState(null);
+  const [titleDraft, setTitleDraft] = useState('');
+  const tapCounts = useRef({});
+
+  useEffect(() => {
+    let active = true;
+    fetch(API_ENDPOINTS.GALLERY_REMOTE)
+      .then((response) => (response.ok ? response.json() : Promise.reject(new Error('Gallery request failed'))))
+      .then((payload) => {
+        if (active && Array.isArray(payload.images)) setRemoteImages(payload.images);
+        if (active && Array.isArray(payload.titles)) {
+          setManagedTitles(Object.fromEntries(payload.titles.map((item) => [item.image_key, item])));
+        }
+      })
+      .catch(() => {
+        // Offline users still get the bundled gallery.
+      });
+    return () => { active = false; };
+  }, []);
+
+  const selectImageAt = (index, images) => {
+    const image = images[index];
+    if (!image) return;
+    setSelectedIndex(index);
+    setSelectedImage(image);
+  };
 
   const openImage = (image) => {
-    setSelectedImage(image);
+    const index = galleryImages.findIndex((item) => item === image || item.name === image.name);
+    selectImageAt(index >= 0 ? index : 0, galleryImages);
     setModalVisible(true);
   };
 
   const closeModal = () => {
     setModalVisible(false);
     setSelectedImage(null);
+    setSelectedIndex(0);
   };
 
-  const gallerySections = imageCategories.map((category) => ({
-    ...category,
-    data: chunkArray(category.images, 2),
-  }));
+  const recordTitleTap = (image) => {
+    const key = image.image_key || image.name || 'photo';
+    const nextCount = (tapCounts.current[key] || 0) + 1;
+    tapCounts.current[key] = nextCount;
+    setTimeout(() => { tapCounts.current[key] = 0; }, 1800);
+    if (nextCount === 5) {
+      tapCounts.current[key] = 0;
+      setTitleTarget(image);
+      setTitleDraft(image.title || managedTitles[key]?.title || '');
+      setModalVisible(false);
+      setTitleModalVisible(true);
+      return true;
+    }
+    return false;
+  };
+
+  const handleGalleryImagePress = (image) => {
+    if (canManageGallery) recordTitleTap(image);
+    openImage(image);
+  };
+
+  const saveGalleryTitle = async () => {
+    if (!titleTarget || !titleDraft.trim()) {
+      Alert.alert('Title প্রয়োজন', 'ছবির title লিখুন।');
+      return;
+    }
+    try {
+      const key = titleTarget.image_key || titleTarget.name;
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Token ${token}`;
+      const response = await fetch(API_ENDPOINTS.GALLERY_TITLES, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ image_key: key, title: titleDraft.trim(), category_id: titleTarget.category_id || 6 }),
+      });
+      if (!response.ok) throw new Error('save failed');
+      setManagedTitles((current) => ({ ...current, [key]: { image_key: key, title: titleDraft.trim() } }));
+      setTitleModalVisible(false);
+      Alert.alert('সংরক্ষণ হয়েছে', 'ছবির title backend-এ সংরক্ষণ হয়েছে।');
+    } catch (_error) {
+      Alert.alert('সমস্যা হয়েছে', 'Title সংরক্ষণ করা যায়নি।');
+    }
+  };
+
+  const getFullImageUri = async (source) => {
+    if (typeof source === 'number') {
+      const asset = Asset.fromModule(source);
+      await asset.downloadAsync();
+      return asset.localUri || asset.uri;
+    }
+    return source;
+  };
+
+  const shareSelectedImage = async () => {
+    if (!selectedImage) return;
+    try {
+      const uri = await getFullImageUri(selectedImage.file || selectedImage.thumb);
+      if (!(await Sharing.isAvailableAsync())) {
+        Alert.alert('শেয়ার করা যাচ্ছে না', 'এই ডিভাইসে শেয়ার সুবিধা পাওয়া যায়নি।');
+        return;
+      }
+      await Sharing.shareAsync(uri, { mimeType: 'image/jpeg', dialogTitle: selectedImage.name || 'ছবি শেয়ার করুন' });
+    } catch (_error) {
+      Alert.alert('সমস্যা হয়েছে', 'ছবিটি শেয়ার করা যায়নি।');
+    }
+  };
+
+  const downloadSelectedImage = async () => {
+    if (!selectedImage) return;
+    try {
+      const uri = await getFullImageUri(selectedImage.file || selectedImage.thumb);
+      if (Platform.OS === 'android' && FileSystem.StorageAccessFramework) {
+        const permission = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+        if (!permission.granted) return;
+        const safeName = (selectedImage.name || 'jamiya-photo').replace(/[^\u0980-\u09FF\w-]+/g, '-');
+        const destination = await FileSystem.StorageAccessFramework.createFileAsync(
+          permission.directoryUri,
+          `${safeName}.jpg`,
+          'image/jpeg',
+        );
+        const base64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
+        await FileSystem.writeAsStringAsync(destination, base64, { encoding: FileSystem.EncodingType.Base64 });
+        Alert.alert('ডাউনলোড সম্পন্ন', 'ছবিটি নির্বাচিত folder-এ সংরক্ষণ হয়েছে।');
+        return;
+      }
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, { mimeType: 'image/jpeg', dialogTitle: 'ছবি সংরক্ষণ করুন' });
+      }
+    } catch (_error) {
+      Alert.alert('সমস্যা হয়েছে', 'ছবিটি সংরক্ষণ করা যায়নি।');
+    }
+  };
+
+  const remoteByCategory = remoteImages.reduce((result, image) => {
+    const key = String(image.category_id);
+    result[key] = result[key] || [];
+    result[key].push({ ...image, file: image.file, thumb: image.thumb || image.file });
+    return result;
+  }, {});
+
+  const gallerySections = imageCategories.map((category) => {
+    const localImages = [1, 7, 8].includes(category.id)
+      ? category.images.filter((image) => LOCAL_GALLERY_NAMES.has(image.name))
+      : category.images;
+    const images = [...localImages, ...(remoteByCategory[String(category.id)] || [])].map((image) => ({
+      ...image,
+      category_id: category.id,
+      title: image.title || managedTitles[image.image_key || image.name]?.title || '',
+    }));
+    return { ...category, images, data: chunkArray(images, 2) };
+  });
+  const galleryImages = gallerySections.flatMap((section) => section.images);
 
   const renderImageRow = ({ item: rowImages, section, index }) => (
     <View style={styles.imageRow}>
@@ -249,11 +339,10 @@ export default function GalleryScreen() {
         <TouchableOpacity
           key={`${section.id}-${index}-${imgIndex}`}
           activeOpacity={0.75}
-          onPress={() => openImage(img)}
+          onPress={() => handleGalleryImagePress(img)}
           style={styles.imageCard}
-          pointerEvents="box-only"
         >
-          <GalleryImage source={img.thumb || img.file} label={img.name} />
+          <GalleryImage source={img.thumb || img.file} title={img.title} />
         </TouchableOpacity>
       ))}
       {rowImages.length === 1 && <View style={styles.emptyCard} />}
@@ -353,30 +442,78 @@ export default function GalleryScreen() {
             >
               <Ionicons name="close" size={28} color="#FFFFFF" />
             </TouchableOpacity>
-            {selectedImage && (
-              <Text style={styles.modalImageName} numberOfLines={1}>
-                {selectedImage.name}
-              </Text>
-            )}
-            <View style={{ width: 40 }} />
+            <View style={{ flex: 1 }} />
+            <View style={styles.modalHeaderActions}>
+              <TouchableOpacity activeOpacity={0.7} onPress={downloadSelectedImage} style={styles.modalActionBtn}>
+                <Ionicons name="download-outline" size={21} color="#FFFFFF" />
+              </TouchableOpacity>
+              <TouchableOpacity activeOpacity={0.7} onPress={shareSelectedImage} style={styles.modalActionBtn}>
+                <Ionicons name="share-social-outline" size={21} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
           </View>
 
-          {/* Image */}
+          {/* Image carousel */}
           <View style={styles.modalImageContainer}>
-            {selectedImage && (
-              <Image
-                source={selectedImage.file}
-                style={styles.modalImage}
-                resizeMode="contain"
-              />
-            )}
+            <FlatList
+              data={galleryImages}
+              style={{ flex: 1 }}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              initialScrollIndex={selectedIndex}
+              getItemLayout={(_, index) => ({ length: screenWidth, offset: screenWidth * index, index })}
+              keyExtractor={(item, index) => `${item.name || 'photo'}-${index}`}
+              onMomentumScrollEnd={(event) => {
+                const index = Math.round(event.nativeEvent.contentOffset.x / screenWidth);
+                selectImageAt(index, galleryImages);
+              }}
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  activeOpacity={1}
+                  onPress={() => canManageGallery && recordTitleTap(item)}
+                  style={styles.modalImageTouchArea}
+                >
+                  <ExpoImage
+                    source={getImageSource(item.file || item.thumb)}
+                    style={[styles.modalImage, { width: screenWidth, height: screenHeight - insets.top - insets.bottom - 150 }]}
+                    contentFit="contain"
+                    cachePolicy="memory-disk"
+                  />
+                </TouchableOpacity>
+              )}
+            />
           </View>
+        </View>
+      </Modal>
 
-          {/* Modal Footer */}
-          <View style={[styles.modalFooter, { paddingBottom: insets.bottom + 20 }]}>
-            <Text style={styles.modalFooterText}>
-              ছবিটি দেখতে ট্যাপ করুন • স্ক্রল করে দেখুন
-            </Text>
+      <Modal
+        visible={titleModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setTitleModalVisible(false)}
+      >
+        <View style={styles.titleModalOverlay}>
+          <View
+            style={[styles.titleModalCard, { backgroundColor: colors.card }]}
+          >
+            <Text style={[styles.titleModalHeading, { color: colors.text }]}>ছবির title যোগ করুন</Text>
+            <TextInput
+              value={titleDraft}
+              onChangeText={setTitleDraft}
+              placeholder="যেমন: বার্ষিক মাহফিল"
+              placeholderTextColor={colors.textMuted}
+              style={[styles.titleInput, { color: colors.text, borderColor: colors.inputBorder, backgroundColor: colors.inputBg }]}
+              autoFocus
+            />
+            <View style={styles.titleModalActions}>
+              <TouchableOpacity onPress={() => setTitleModalVisible(false)} style={styles.titleCancelButton}>
+                <Text style={[styles.titleCancelText, { color: colors.textSecondary }]}>বাতিল</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={saveGalleryTitle} style={[styles.titleSaveButton, { backgroundColor: colors.primary }]}>
+                <Text style={styles.titleSaveText}>সংরক্ষণ</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -521,26 +658,25 @@ const styles = StyleSheet.create({
     position: 'relative',
     backgroundColor: '#0F172A',
   },
-  galleryImage: {
-    width: '100%',
-    height: '100%',
-  },
-  imageOverlay: {
+  imageTitleOverlay: {
     position: 'absolute',
     left: 10,
     right: 10,
     bottom: 10,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
     borderRadius: 999,
-    alignSelf: 'flex-start',
   },
-  imageLabel: {
+  imageTitleText: {
     color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.2,
+    textAlign: 'center',
+  },
+  galleryImage: {
+    width: '100%',
+    height: '100%',
   },
   footerCard: {
     borderRadius: 20,
@@ -587,13 +723,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modalImageName: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '700',
-    flex: 1,
-    textAlign: 'center',
-    marginHorizontal: 12,
+  modalHeaderActions: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  modalActionBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   modalImageContainer: {
     flex: 1,
@@ -602,9 +742,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   modalImage: {
-    width: '100%',
-    height: '80%',
+    flex: 0,
+    minHeight: 240,
     borderRadius: 12,
+  },
+  modalImageTouchArea: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   modalFooter: {
     width: '100%',
@@ -618,5 +762,52 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.6)',
     fontSize: 12,
     fontWeight: '500',
+  },
+  titleModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  titleModalCard: {
+    borderRadius: 18,
+    padding: 18,
+  },
+  titleModalHeading: {
+    fontSize: 18,
+    fontWeight: '900',
+    marginBottom: 14,
+  },
+  titleInput: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    fontSize: 15,
+  },
+  titleModalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 16,
+  },
+  titleCancelButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  titleCancelText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  titleSaveButton: {
+    borderRadius: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  titleSaveText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
   },
 });

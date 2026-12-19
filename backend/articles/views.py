@@ -3,6 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.pagination import CursorPagination
 from django.shortcuts import get_object_or_404, render
+from django.db.models import Q
 from django.http import Http404
 from .models import Article, ArticleReaction, ArticleComment, ArticleView, ArticleShare
 from .serializers import (
@@ -29,6 +30,17 @@ class ArticleViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
         queryset = Article.objects.filter(is_published=True).select_related('user')
+
+        if user.is_authenticated:
+            viewer_type = user.normalized_profile_type()
+            queryset = queryset.filter(
+                Q(user=user) |
+                Q(audience_mode='public') |
+                Q(audience_mode__in=['selected', 'selected_followers'], audience_account_types__contains=[viewer_type]) |
+                Q(audience_mode__in=['followers', 'selected_followers'], user__followers__follower=user)
+            ).distinct()
+        else:
+            queryset = queryset.filter(audience_mode='public')
         
         # Annotate reach counts (Reactions, Comments, Shares, Views)
         from django.db.models import Count, Case, When, Value, ExpressionWrapper, F, FloatField, IntegerField
@@ -153,6 +165,13 @@ class ArticleViewSet(viewsets.ModelViewSet):
         from .consumers import broadcast_new_article
         broadcast_new_article(article)
 
+    def _visible_article(self, request, pk):
+        article = get_object_or_404(Article, pk=pk, is_published=True)
+        if not article.can_be_viewed_by(request.user):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied('এই পোস্টটি আপনার জন্য দৃশ্যমান নয়।')
+        return article
+
     def retrieve(self, request, *args, **kwargs):
         instance = self.get_object()
         # Track view only for authenticated users
@@ -173,7 +192,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def react(self, request, pk=None):
         """React to an article"""
-        article = get_object_or_404(Article, pk=pk)
+        article = self._visible_article(request, pk)
         reaction_type = request.data.get('reaction_type', 'like')
         
         valid_reactions = [r[0] for r in ArticleReaction.REACTION_CHOICES]
@@ -229,7 +248,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def dwell(self, request, pk=None):
         """Record reading dwell time on an article (>10s)"""
-        article = get_object_or_404(Article, pk=pk)
+        article = self._visible_article(request, pk)
         if request.user.is_authenticated:
             from django.core.cache import cache
             from django.utils import timezone
@@ -242,7 +261,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get', 'post'])
     def comments(self, request, pk=None):
         """Get or create comments on an article"""
-        article = get_object_or_404(Article, pk=pk)
+        article = self._visible_article(request, pk)
         
         if request.method == 'GET':
             # Get top-level comments with replies
@@ -284,7 +303,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def view(self, request, pk=None):
         """Track view on an article"""
-        article = get_object_or_404(Article, pk=pk)
+        article = self._visible_article(request, pk)
         ArticleView.objects.get_or_create(user=request.user, article=article)
         
         # Log view interaction with weight 1
@@ -301,7 +320,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get', 'post'])
     def summary(self, request, pk=None):
         """Retrieve or generate AI summary for an article"""
-        article = get_object_or_404(Article, pk=pk)
+        article = self._visible_article(request, pk)
         if not article.summary:
             from .ai_service import generate_summary
             article.summary = generate_summary(article.content)
@@ -321,10 +340,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST
             )
         
-        articles = Article.objects.filter(
-            user_id=user_id,
-            is_published=True
-        ).select_related('user').order_by('-created_at')
+        articles = self.get_queryset().filter(user_id=user_id).order_by('-created_at')
         
         page = int(request.query_params.get('page', 1))
         page_size = 10
@@ -349,7 +365,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def share(self, request, pk=None):
         """Track share on an article"""
-        article = get_object_or_404(Article, pk=pk)
+        article = self._visible_article(request, pk)
         platform = request.data.get('platform', 'copy_link')
         
         share = ArticleShare.objects.create(
@@ -384,6 +400,9 @@ def article_detail_view(request, pk):
     """
     try:
         article = Article.objects.select_related('user').get(pk=pk, is_published=True)
+        viewer = request.user if getattr(request.user, 'is_authenticated', False) else None
+        if not article.can_be_viewed_by(viewer):
+            raise Article.DoesNotExist
     except Article.DoesNotExist:
         return render(request, 'articles/article_detail.html', {
             'article': None

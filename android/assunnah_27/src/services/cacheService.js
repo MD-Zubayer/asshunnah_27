@@ -188,6 +188,7 @@ export const CacheKeys = {
     DUAS: 'duas_list',
     APP_SETTINGS: 'app_settings',
     DIARIES: 'diary_entries',
+    HADITH_RECITATIONS: 'hadith_recitations',
 };
 
 const cacheService = {

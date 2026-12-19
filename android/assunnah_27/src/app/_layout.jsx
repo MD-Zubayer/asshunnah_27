@@ -1,15 +1,17 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { useColorScheme, View, ActivityIndicator, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { useColorScheme, View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { CallProvider, useCall } from '../context/CallContext';
 import { processQueue } from '../services/offlineQueueService';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { openStore, runUpdatePriorityChain, subscribeToForegroundUpdates } from '../services/app-update-service';
+import { AudioPlayerProvider, AudioMiniPlayer } from '../context/AudioPlayerContext';
 import '../i18n';
 
 SplashScreen.preventAutoHideAsync().catch(() => { });
@@ -48,6 +50,72 @@ function AuthGate({ children }) {
   }
 
   return children;
+}
+
+function AppUpdateGate({ children }) {
+  const [requiredPolicy, setRequiredPolicy] = useState(null);
+  const checkingRef = useRef(false);
+  const lastCheckRef = useRef(0);
+
+  const checkUpdates = useCallback(async () => {
+    if (checkingRef.current || Date.now() - lastCheckRef.current < 5 * 60 * 1000) return;
+    checkingRef.current = true;
+    lastCheckRef.current = Date.now();
+    try {
+      const result = await runUpdatePriorityChain({
+        onOptionalUpdate: (policy) => {
+          const note = policy.release_notes_bn || policy.release_notes_en;
+          Alert.alert(
+            'নতুন আপডেট available',
+            note || `সংস্করণ ${policy.latest_version} এখন পাওয়া যাচ্ছে।`,
+            [
+              { text: 'পরে', style: 'cancel' },
+              { text: 'আপডেট করুন', onPress: () => openStore(policy.store_url) },
+            ],
+          );
+        },
+      });
+      if (result.status === 'required' && !result.playResult?.handled) {
+        setRequiredPolicy(result.policy);
+      }
+    } catch {
+      console.warn('[AppUpdate] Priority chain failed');
+    } finally {
+      checkingRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    const initialCheck = setTimeout(checkUpdates, 0);
+    const subscription = subscribeToForegroundUpdates(checkUpdates);
+    return () => {
+      clearTimeout(initialCheck);
+      subscription.remove();
+    };
+  }, [checkUpdates]);
+
+  return (
+    <>
+      {children}
+      {requiredPolicy && (
+        <View style={styles.updateOverlay}>
+          <View style={styles.updateCard}>
+            <Ionicons name="cloud-download-outline" size={48} color="#10B981" />
+            <Text style={styles.updateTitle}>অ্যাপ আপডেট প্রয়োজন</Text>
+            <Text style={styles.updateMessage}>
+              এই সংস্করণটি চালু রাখতে নতুন সংস্করণ {requiredPolicy.latest_version} ইনস্টল করুন।
+            </Text>
+            <TouchableOpacity
+              style={styles.updateButton}
+              onPress={() => openStore(requiredPolicy.store_url)}
+            >
+              <Text style={styles.updateButtonText}>Play Store খুলুন</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+    </>
+  );
 }
 
 // Global Floating Call Banner for ongoing background calls
@@ -117,11 +185,16 @@ export default function RootLayout() {
       <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
         <AuthProvider>
           <CallProvider>
-            <OfflineSyncListener />
-            <AuthGate>
-              <Stack screenOptions={{ headerShown: false }} />
-              <FloatingCallBanner />
-            </AuthGate>
+            <AudioPlayerProvider>
+              <OfflineSyncListener />
+              <AuthGate>
+                <AppUpdateGate>
+                  <Stack screenOptions={{ headerShown: false }} />
+                  <FloatingCallBanner />
+                  <AudioMiniPlayer />
+                </AppUpdateGate>
+              </AuthGate>
+            </AudioPlayerProvider>
           </CallProvider>
         </AuthProvider>
       </ThemeProvider>
@@ -178,5 +251,52 @@ const styles = StyleSheet.create({
     backgroundColor: '#EF4444',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  updateOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(2, 6, 23, 0.96)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+    zIndex: 100000,
+    elevation: 20,
+  },
+  updateCard: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: 20,
+    padding: 28,
+    alignItems: 'center',
+    backgroundColor: '#1E293B',
+    borderWidth: 1,
+    borderColor: '#10B981',
+  },
+  updateTitle: {
+    color: '#F8FAFC',
+    fontSize: 22,
+    fontWeight: '700',
+    marginTop: 16,
+    textAlign: 'center',
+  },
+  updateMessage: {
+    color: '#CBD5E1',
+    fontSize: 15,
+    lineHeight: 24,
+    marginTop: 12,
+    textAlign: 'center',
+  },
+  updateButton: {
+    marginTop: 24,
+    minWidth: 190,
+    paddingVertical: 13,
+    paddingHorizontal: 22,
+    borderRadius: 12,
+    alignItems: 'center',
+    backgroundColor: '#10B981',
+  },
+  updateButtonText: {
+    color: '#022C22',
+    fontSize: 16,
+    fontWeight: '700',
   },
 });

@@ -1,9 +1,10 @@
 import os
 from django.http import JsonResponse
+from django.conf import settings
+from django.shortcuts import redirect
 from django.urls import path, include
 from django.contrib import admin
 from minio import Minio
-from minio.error import S3Error
 from psycopg import connect
 from psycopg.rows import dict_row
 from articles.views import article_detail_view
@@ -15,8 +16,8 @@ def home(request):
 
 
 def health(request):
-    db_status = {'status': 'unknown'}
-    minio_status = {'status': 'unknown'}
+    db_status = {'status': 'failed'}
+    minio_status = {'status': 'failed'}
 
     try:
         with connect(
@@ -28,10 +29,11 @@ def health(request):
             row_factory=dict_row,
         ) as conn:
             with conn.cursor() as cur:
-                cur.execute('SELECT 1 AS status')
-                db_status = cur.fetchone()
-    except Exception as exc:
-        db_status = {'status': 'failed', 'detail': str(exc)}
+                cur.execute('SELECT 1')
+                cur.fetchone()
+                db_status = {'status': 'ok'}
+    except Exception:
+        db_status = {'status': 'failed'}
 
     try:
         client = Minio(
@@ -40,16 +42,27 @@ def health(request):
             secret_key=os.getenv('MINIO_SECRET_KEY', ''),
             secure=False,
         )
-        if not client.bucket_exists(os.getenv('MINIO_BUCKET', 'media')):
-            client.make_bucket(os.getenv('MINIO_BUCKET', 'media'))
-        minio_status = {
-            'bucket': os.getenv('MINIO_BUCKET', 'media'),
-            'endpoint': os.getenv('MINIO_ENDPOINT', 'minio:9000'),
-        }
-    except S3Error as exc:
-        minio_status = {'status': 'failed', 'detail': str(exc)}
+        bucket = os.getenv('MINIO_BUCKET', 'media')
+        if not client.bucket_exists(bucket):
+            client.make_bucket(bucket)
+        minio_status = {'status': 'ok'}
+    except Exception:
+        minio_status = {'status': 'failed'}
 
-    return JsonResponse({'status': 'ok', 'database': db_status, 'minio': minio_status})
+    healthy = db_status['status'] == 'ok' and minio_status['status'] == 'ok'
+    return JsonResponse(
+        {
+            'status': 'ok' if healthy else 'failed',
+            'database': db_status,
+            'minio': minio_status,
+        },
+        status=200 if healthy else 503,
+    )
+
+
+def get_app(request):
+    """Redirect the diary QR code to the currently published app listing."""
+    return redirect(settings.PLAY_STORE_URL)
 
 
 urlpatterns = [
@@ -59,6 +72,7 @@ urlpatterns = [
     path('api/articles/', include('articles.urls')),
     path('api/chat/', include('chat.urls')),
     path('api/quran/', include('quran.urls')),
+    path('api/gallery/', include('gallery.urls')),
     path('article/<int:pk>/', article_detail_view, name='article_detail'),
     path('privacy-policy/', privacy_policy_view, name='privacy_policy'),
     path('terms/', terms_of_service_view, name='terms_of_service'),
@@ -67,4 +81,5 @@ urlpatterns = [
     path('media/<path:object_name>', MinIOMediaView.as_view(), name='minio_media'),
     path('', home, name='home'),
     path('health/', health, name='health'),
+    path('get-app/', get_app, name='get_app'),
 ]

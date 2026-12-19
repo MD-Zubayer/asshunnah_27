@@ -92,6 +92,17 @@ export function extractSocialEmbeds(text) {
   return embeds;
 }
 
+// Remove URLs that are rendered separately as native/web embed cards.
+export function removeSocialEmbedUrls(text) {
+  if (!text || typeof text !== 'string') return '';
+  return text
+    .replace(URL_REGEX, (rawUrl) => (parseSocialEmbedUrl(rawUrl) ? '' : rawUrl))
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .trim();
+}
+
 /**
  * Checks whether text contains Markdown syntax or embeddable URLs.
  */

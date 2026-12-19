@@ -8,6 +8,7 @@ export const API_BASE_URL = 'https://api-assunnah-27.newsmartagent.com';
 export const SHARE_BASE_URL = 'https://api-assunnah-27.newsmartagent.com';
 
 export const API_ENDPOINTS = {
+  APP_VERSION: `${API_BASE_URL}/api/app-version/`,
   SIGNUP_UNIVERSAL: `${API_BASE_URL}/api/auth/signup/`,
   SIGNUP_TAKMIL: `${API_BASE_URL}/api/auth/signup/takmil/`,
   SIGNUP_NON_TAKMIL: `${API_BASE_URL}/api/auth/signup/non-takmil/`,
@@ -15,10 +16,17 @@ export const API_ENDPOINTS = {
   LOGOUT: `${API_BASE_URL}/api/auth/logout/`,
   PROFILE: `${API_BASE_URL}/api/auth/profile/`,
   SWITCH_PROFILE_TYPE: `${API_BASE_URL}/api/auth/switch-profile-type/`,
+  profileRole: (roleId) => `${API_BASE_URL}/api/auth/profile-roles/${roleId}/`,
   UPLOAD_PROFILE_PHOTO: `${API_BASE_URL}/api/auth/profile/upload-photo/`,
   UPLOAD_COVER_PHOTO: `${API_BASE_URL}/api/auth/profile/upload-cover/`,
   DUAS: `${API_BASE_URL}/api/duas/`,
   SETTINGS: `${API_BASE_URL}/api/settings/`,
+  GALLERY_REMOTE: `${API_BASE_URL}/api/gallery/remote/`,
+  GALLERY_TITLES: `${API_BASE_URL}/api/gallery/titles/`,
+  DATA_CORRECTIONS: `${API_BASE_URL}/api/data-corrections/`,
+  DATA_CORRECTIONS_BULK: `${API_BASE_URL}/api/data-corrections/bulk/`,
+  DATA_CORRECTIONS_LIST: `${API_BASE_URL}/api/data-corrections/list/`,
+  FUZALAYE_PROFILE_IMAGES: `${API_BASE_URL}/api/fuzalaye-jamia/profile-images/`,
 
   // Password Reset OTP Endpoints
   PASSWORD_RESET_REQUEST: `${API_BASE_URL}/api/auth/password-reset/request/`,
@@ -89,6 +97,7 @@ export const API_ENDPOINTS = {
   // ============================================
   DIARIES: `${API_BASE_URL}/api/diaries/`,
   diaryDetail: (id) => `${API_BASE_URL}/api/diaries/${id}/`,
+  HADITH_RECITATIONS: `${API_BASE_URL}/api/hadith-recitations/`,
 
   // ============================================
   // User Stats Endpoint (Home Page Progress)

@@ -12,6 +12,7 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  Modal,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -31,6 +32,7 @@ import StyledPostContent, { ThemeDecorOverlay } from '../components/StyledPostCo
 import SocialEmbedCard from '../components/SocialEmbedCard';
 import { getTextDirection } from '../utils/textDirection';
 import { extractSocialEmbeds, hasMarkdownOrEmbeds } from '../utils/socialEmbed';
+import { ACCOUNT_TYPES } from '../constants/accountTypes';
 
 export default function CreateArticleScreen() {
   const scheme = useColorScheme();
@@ -46,6 +48,15 @@ export default function CreateArticleScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [editorTab, setEditorTab] = useState('write'); // 'write' | 'preview'
   const [selection, setSelection] = useState({ start: 0, end: 0 });
+  const [audienceMode, setAudienceMode] = useState(
+    user?.profile_visibility === 'private'
+      ? 'private'
+      : user?.profile_visible_to_types?.length
+        ? (user?.profile_visible_to_followers ? 'selected_followers' : 'selected')
+        : (user?.profile_visible_to_followers ? 'followers' : 'public')
+  );
+  const [audienceTypes, setAudienceTypes] = useState(user?.profile_visible_to_types || []);
+  const [showAudienceModal, setShowAudienceModal] = useState(false);
 
   const pickImage = async () => {
     const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -124,7 +135,9 @@ export default function CreateArticleScreen() {
         token,
         content.trim(),
         image ? image.uri : null,
-        finalTheme
+        finalTheme,
+        audienceMode,
+        audienceTypes
       );
       Alert.alert('সফল', 'পোস্ট প্রকাশিত হয়েছে!');
       router.back();
@@ -153,6 +166,28 @@ export default function CreateArticleScreen() {
 
   const detectedEmbeds = useMemo(() => extractSocialEmbeds(content), [content]);
   const isMarkdownOrLink = useMemo(() => hasMarkdownOrEmbeds(content), [content]);
+
+  const audienceLabel = {
+    public: 'সবার জন্য উন্মুক্ত',
+    selected: 'নির্বাচিত account type',
+    followers: 'আমার Followers',
+    selected_followers: 'নির্বাচিত type + Followers',
+    private: 'শুধু আমি',
+  }[audienceMode];
+
+  const toggleAudienceType = (type) => {
+    setAudienceTypes((current) => current.includes(type)
+      ? current.filter((item) => item !== type)
+      : [...current, type]);
+  };
+
+  const saveAudience = () => {
+    if (['selected', 'selected_followers'].includes(audienceMode) && audienceTypes.length === 0) {
+      Alert.alert('Audience নির্বাচন করুন', 'কমপক্ষে একটি account type নির্বাচন করুন।');
+      return;
+    }
+    setShowAudienceModal(false);
+  };
 
   const insertMarkdown = (prefix, suffix = '', sample = 'টেক্সট', isLineStart = false) => {
     // Switching out of color theme when user actively writes Markdown
@@ -452,6 +487,20 @@ export default function CreateArticleScreen() {
           </View>
         )}
 
+        <TouchableOpacity
+          style={[styles.audienceButton, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}
+          onPress={() => setShowAudienceModal(true)}
+        >
+          <View style={styles.audienceButtonIcon}>
+            <Ionicons name="people-outline" size={18} color={colors.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.audienceButtonTitle, { color: colors.text }]}>কারা এই পোস্টটি দেখতে পারবে?</Text>
+            <Text style={[styles.audienceButtonValue, { color: colors.textSecondary }]} numberOfLines={1}>{audienceLabel}</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+        </TouchableOpacity>
+
         {/* Facebook-style Background Color & Theme Picker */}
         <View style={styles.themePickerSection}>
           <View style={styles.themeHeaderRow}>
@@ -552,6 +601,50 @@ export default function CreateArticleScreen() {
           </Text>
         </TouchableOpacity>
       </ScrollView>
+
+      <Modal visible={showAudienceModal} transparent animationType="slide" onRequestClose={() => setShowAudienceModal(false)}>
+        <View style={styles.audienceOverlay}>
+          <View style={[styles.audienceSheet, { backgroundColor: colors.card }]}>
+            <View style={styles.audienceSheetHandle} />
+            <Text style={[styles.audienceSheetTitle, { color: colors.text }]}>কারা পোস্টটি দেখতে পারবে?</Text>
+            <Text style={[styles.audienceSheetSubtitle, { color: colors.textSecondary }]}>এই পোস্টের audience নির্বাচন করুন</Text>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 12 }}>
+              {[
+                ['public', 'সবার জন্য উন্মুক্ত', 'যে কেউ এই পোস্ট দেখতে পারবে।'],
+                ['selected', 'নির্বাচিত account type', 'শুধু নির্বাচিত account type দেখতে পারবে।'],
+                ['followers', 'আমার Followers', 'শুধু যারা আপনাকে follow করে তারা দেখতে পারবে।'],
+                ['selected_followers', 'নির্বাচিত type + Followers', 'নির্বাচিত type এবং আপনার Followers দেখতে পারবে।'],
+                ['private', 'শুধু আমি', 'শুধু আপনি পোস্টটি দেখতে পারবেন।'],
+              ].map(([mode, title, description]) => (
+                <TouchableOpacity key={mode} style={[styles.audienceChoice, { borderColor: colors.cardBorder }]} onPress={() => setAudienceMode(mode)}>
+                  <Ionicons name={audienceMode === mode ? 'radio-button-on' : 'radio-button-off'} size={22} color={audienceMode === mode ? colors.primary : colors.textMuted} />
+                  <View style={{ flex: 1, marginLeft: 10 }}>
+                    <Text style={[styles.audienceChoiceTitle, { color: colors.text }]}>{title}</Text>
+                    <Text style={[styles.audienceChoiceDescription, { color: colors.textSecondary }]}>{description}</Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
+              {['selected', 'selected_followers'].includes(audienceMode) && (
+                <View style={styles.audienceTypeSection}>
+                  <Text style={[styles.audienceTypeHeading, { color: colors.text }]}>কোন ধরনের account?</Text>
+                  {ACCOUNT_TYPES.map((accountType) => {
+                    const checked = audienceTypes.includes(accountType.id);
+                    return (
+                      <TouchableOpacity key={accountType.id} style={[styles.audienceTypeChoice, { borderColor: colors.cardBorder }]} onPress={() => toggleAudienceType(accountType.id)}>
+                        <Ionicons name={checked ? 'checkbox' : 'square-outline'} size={21} color={checked ? colors.primary : colors.textMuted} />
+                        <Text style={[styles.audienceTypeChoiceText, { color: colors.text }]}>{accountType.title}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+            </ScrollView>
+            <TouchableOpacity style={[styles.audienceSaveButton, { backgroundColor: colors.primary }]} onPress={saveAudience}>
+              <Text style={styles.audienceSaveText}>সংরক্ষণ করুন</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -791,4 +884,42 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  audienceButton: {
+    flexDirection: 'row', alignItems: 'center', borderWidth: 1,
+    borderRadius: 14, padding: 12, marginBottom: 16, gap: 10,
+  },
+  audienceButtonIcon: {
+    width: 36, height: 36, borderRadius: 10,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(236, 72, 153, 0.12)',
+  },
+  audienceButtonTitle: { fontSize: 14, fontWeight: '700' },
+  audienceButtonValue: { fontSize: 12, marginTop: 3 },
+  audienceOverlay: {
+    flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)',
+  },
+  audienceSheet: {
+    maxHeight: '88%', borderTopLeftRadius: 24, borderTopRightRadius: 24,
+    paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24,
+  },
+  audienceSheetHandle: {
+    width: 42, height: 4, borderRadius: 2, alignSelf: 'center',
+    backgroundColor: '#94A3B8', marginBottom: 16,
+  },
+  audienceSheetTitle: { fontSize: 20, fontWeight: '800', textAlign: 'center' },
+  audienceSheetSubtitle: { fontSize: 13, textAlign: 'center', marginTop: 5, marginBottom: 12 },
+  audienceChoice: {
+    flexDirection: 'row', alignItems: 'center', borderWidth: 1,
+    borderRadius: 14, padding: 12, marginBottom: 9,
+  },
+  audienceChoiceTitle: { fontSize: 14, fontWeight: '700' },
+  audienceChoiceDescription: { fontSize: 11, marginTop: 3, lineHeight: 16 },
+  audienceTypeSection: { marginTop: 4, paddingTop: 8 },
+  audienceTypeHeading: { fontSize: 14, fontWeight: '800', marginBottom: 4 },
+  audienceTypeChoice: {
+    flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, paddingVertical: 11,
+  },
+  audienceTypeChoiceText: { flex: 1, fontSize: 14, marginLeft: 10, lineHeight: 20 },
+  audienceSaveButton: { alignItems: 'center', borderRadius: 13, paddingVertical: 13, marginTop: 12 },
+  audienceSaveText: { color: '#fff', fontSize: 14, fontWeight: '800' },
 });

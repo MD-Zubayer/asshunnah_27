@@ -5,9 +5,10 @@ from django.contrib.auth.forms import ReadOnlyPasswordHashField
 from django.utils.translation import gettext_lazy as _
 
 from .models import (
-    User, TakmilStudentProfile, NonTakmilStudentProfile, Dua,
+    User, UserRoleProfile, TakmilStudentProfile, NonTakmilStudentProfile, Dua,
     GlobalPrayerAlertConfig, PrayerAlertSetting, PrayerAlertLog, DeviceToken,
-    AppSettings, PasswordResetOTP, EmailVerificationOTP, ContentReport
+    AppSettings, AppVersionConfig, PasswordResetOTP, EmailVerificationOTP, ContentReport,
+    DataCorrectionSuggestion, HadithRecitation
 )
 
 
@@ -92,6 +93,14 @@ class NonTakmilStudentProfileAdmin(admin.ModelAdmin):
         (_('Occupation'), {'fields': ('occupation',)}),
         (_('Dates'), {'fields': ('created_at', 'updated_at')}),
     )
+
+
+@admin.register(UserRoleProfile)
+class UserRoleProfileAdmin(admin.ModelAdmin):
+    list_display = ('user', 'role_type', 'staff_department', 'designation', 'is_active', 'started_at', 'ended_at')
+    list_filter = ('role_type', 'staff_department', 'is_active')
+    search_fields = ('user__email', 'user__first_name', 'jamat', 'dakhila_number', 'designation')
+    readonly_fields = ('created_at', 'updated_at')
 
 
 class DuaAdmin(admin.ModelAdmin):
@@ -192,6 +201,62 @@ class ContentReportAdmin(admin.ModelAdmin):
     dismiss_report.short_description = "Dismiss report (বাতিল করুন)"
 
 
+@admin.register(DataCorrectionSuggestion)
+class DataCorrectionSuggestionAdmin(admin.ModelAdmin):
+    list_display = (
+        'id', 'record_type', 'record_key', 'record_label', 'field_name',
+        'current_value_short', 'suggested_value_short', 'status', 'created_at',
+    )
+    list_filter = ('record_type', 'field_name', 'status', 'created_at')
+    search_fields = (
+        'record_key', 'record_label', 'field_name', 'current_value',
+        'suggested_value', 'note', 'reporter__email',
+    )
+    readonly_fields = ('reporter', 'created_at', 'updated_at', 'reviewed_at')
+    list_per_page = 50
+    actions = ['mark_reviewed', 'mark_rejected']
+
+    @admin.display(description='Current value')
+    def current_value_short(self, obj):
+        return obj.current_value[:80]
+
+    @admin.display(description='Suggested value')
+    def suggested_value_short(self, obj):
+        return obj.suggested_value[:80]
+
+    def save_model(self, request, obj, form, change):
+        from django.utils import timezone
+        if obj.status in ('reviewed', 'rejected'):
+            obj.reviewed_by = request.user
+            obj.reviewed_at = obj.reviewed_at or timezone.now()
+        super().save_model(request, obj, form, change)
+
+    @admin.action(description='Mark selected as reviewed')
+    def mark_reviewed(self, request, queryset):
+        from django.utils import timezone
+        queryset.update(status='reviewed', reviewed_by=request.user, reviewed_at=timezone.now())
+
+    @admin.action(description='Reject selected corrections')
+    def mark_rejected(self, request, queryset):
+        from django.utils import timezone
+        queryset.update(status='rejected', reviewed_by=request.user, reviewed_at=timezone.now())
+
+
+@admin.register(AppVersionConfig)
+class AppVersionConfigAdmin(admin.ModelAdmin):
+    list_display = ('platform', 'latest_version', 'latest_version_code',
+                    'minimum_supported_version_code', 'force_update', 'updated_at')
+    list_filter = ('platform', 'force_update')
+    readonly_fields = ('updated_at',)
+    fieldsets = (
+        ('Release', {'fields': ('platform', 'latest_version', 'latest_version_code')}),
+        ('Compatibility', {'fields': ('minimum_supported_version_code', 'force_update')}),
+        ('Distribution', {'fields': ('store_url',)}),
+        ('Release notes', {'fields': ('release_notes_bn', 'release_notes_en')}),
+        ('Metadata', {'fields': ('updated_at',)}),
+    )
+
+
 admin.site.register(User, UserAdmin)
 admin.site.register(TakmilStudentProfile, TakmilStudentProfileAdmin)
 admin.site.register(NonTakmilStudentProfile, NonTakmilStudentProfileAdmin)
@@ -203,4 +268,20 @@ admin.site.register(DeviceToken, DeviceTokenAdmin)
 admin.site.register(PasswordResetOTP, PasswordResetOTPAdmin)
 admin.site.register(EmailVerificationOTP, EmailVerificationOTPAdmin)
 admin.site.register(ContentReport, ContentReportAdmin)
+
+
+@admin.register(HadithRecitation)
+class HadithRecitationAdmin(admin.ModelAdmin):
+    list_display = (
+        'title', 'kitab', 'chapter_name', 'hadith_range', 'ustad', 'qari',
+        'media_type', 'is_published', 'is_featured', 'sort_order',
+    )
+    list_filter = ('media_type', 'is_published', 'is_featured', 'kitab')
+    search_fields = ('title', 'kitab', 'chapter_name', 'ustad', 'qari', 'tags')
+    list_editable = ('is_published', 'is_featured', 'sort_order')
+    ordering = ('sort_order', '-created_at')
+
+    @admin.display(description='Hadith range')
+    def hadith_range(self, obj):
+        return f"{obj.hadith_start or '—'} — {obj.hadith_end or '—'}"
 

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { StyleSheet, Text, View, ScrollView, useColorScheme, TouchableOpacity, ImageBackground, Animated, ActivityIndicator, Image } from 'react-native';
+import { StyleSheet, Text, View, ScrollView, FlatList, useColorScheme, useWindowDimensions, TouchableOpacity, ImageBackground, Animated, ActivityIndicator, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -14,7 +15,6 @@ import {
   fetchCurrentLocation, 
   getHijriDate 
 } from '../../services/prayer-service';
-import { API_BASE_URL } from '../../constants/api';
 import TopNavbar from '../../components/TopNavbar';
 import AcquaintanceCarousel from '../../components/AcquaintanceCarousel';
 import FavoriteUstadsSection from '../../components/FavoriteUstadsSection';
@@ -23,12 +23,58 @@ import acquaintanceService from '../../services/acquaintance-service';
 import diaryService from '../../services/diary-service';
 import articleService from '../../services/article-service';
 import statsService, { toBengaliNumber } from '../../services/stats-service';
-import { getPrayerStats } from '../../services/prayer-tracker-service';
+import { getPrayerStats, getPrayerHistory } from '../../services/prayer-tracker-service';
+import { AMOL_CHAPTERS } from '../../data/dailyAmol';
 import { useAuth } from '../../context/AuthContext';
 import { getImageUri } from '../../utils/image';
 import { stripMarkdown } from '../../utils/socialEmbed';
+import HadithRecitationCarousel from '../../components/HadithRecitationCarousel';
 
 const AnimatedImageBackground = Animated.createAnimatedComponent(ImageBackground);
+const HOME_DUAS = AMOL_CHAPTERS.flatMap((chapter) => (
+  (chapter.items || [])
+    .filter((item) => item.arabic)
+    .map((item) => ({
+      ...item,
+      chapterTitle: chapter.title,
+    }))
+));
+
+function PrayerLineChart({ data, colors, width = 300 }) {
+  const chartWidth = width;
+  const chartHeight = 150;
+  const left = 22;
+  const top = 12;
+  const plotWidth = chartWidth - left - 8;
+  const plotHeight = chartHeight - top - 28;
+  const pointX = (index) => left + (data.length > 1 ? (index / (data.length - 1)) * plotWidth : plotWidth / 2);
+  const pointY = (count) => top + plotHeight - (count / 5) * plotHeight;
+
+  return (
+    <View style={styles.lineChartWrap}>
+      <View style={[styles.lineChart, { width: chartWidth }]}>
+        {[0, 1, 2, 3, 4, 5].map((value) => <View key={value} style={[styles.chartGridLine, { top: pointY(value), backgroundColor: colors.cardBorder }]} />)}
+        {data.slice(0, -1).map((from, index) => {
+          const to = data[index + 1];
+          const x1 = pointX(index);
+          const y1 = pointY(from.count);
+          const x2 = pointX(index + 1);
+          const y2 = pointY(to.count);
+          const length = Math.sqrt(((x2 - x1) ** 2) + ((y2 - y1) ** 2));
+          const angle = `${Math.atan2(y2 - y1, x2 - x1) * (180 / Math.PI)}deg`;
+          return <View key={`line-${index}`} style={[styles.chartLine, { width: length, left: x1, top: y1, backgroundColor: colors.primary, transform: [{ rotate: angle }] }]} />;
+        })}
+        {data.map((item, index) => (
+          <View key={item.date} style={[styles.chartPointGlow, { left: pointX(index) - 9, top: pointY(item.count) - 9, backgroundColor: `${colors.primary}20` }]}>
+            <View style={[styles.chartPoint, { backgroundColor: colors.primary, borderColor: colors.card }]} />
+          </View>
+        ))}
+        <View style={styles.chartLabelsRow}>{data.map((item) => <Text key={item.date} style={[styles.chartLabel, { color: colors.textMuted }]}>{item.label}</Text>)}</View>
+      </View>
+      <View style={styles.chartScale}>{[5, 4, 3, 2, 1, 0].map((value) => <Text key={value} style={[styles.chartScaleText, { color: colors.textMuted }]}>{value}</Text>)}</View>
+    </View>
+  );
+}
 
 export default function HomeScreen() {
   const scheme = useColorScheme();
@@ -36,6 +82,7 @@ export default function HomeScreen() {
   const colors = Colors[isDark ? 'dark' : 'light'];
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { width: screenWidth } = useWindowDimensions();
 
   const getUserName = (userObj) => {
     if (!userObj) return 'ব্যবহারকারী';
@@ -63,6 +110,12 @@ export default function HomeScreen() {
   const [userStats, setUserStats] = useState(null);
   const [showPrayerModal, setShowPrayerModal] = useState(false);
   const [localPrayerStats, setLocalPrayerStats] = useState({ today: 0, streak: 0 });
+  const [prayerHistory, setPrayerHistory] = useState([]);
+  const [diaryIndex, setDiaryIndex] = useState(0);
+  const [duaIndex, setDuaIndex] = useState(0);
+  const [homeDuas, setHomeDuas] = useState(HOME_DUAS);
+  const diaryCarouselRef = useRef(null);
+  const duaCarouselRef = useRef(null);
   const { token } = useAuth();
 
   // AI Summary States
@@ -247,6 +300,7 @@ export default function HomeScreen() {
     }).catch((e) => {
       console.log('[Home] Failed to load prayer stats:', e.message);
     });
+    getPrayerHistory(7).then(setPrayerHistory).catch((e) => console.log('[Home] Failed to load prayer history:', e.message));
 
     acquaintanceService.shouldShowReminder().then((shouldShow) => {
       if (shouldShow) {
@@ -290,10 +344,35 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       loadPrayerStats();
+      getPrayerHistory(7).then(setPrayerHistory).catch(() => {});
       loadUserStats();
       loadAcquaintances();
     }, [token])
   );
+
+  useEffect(() => {
+    if (recentDiaries.length > 1) {
+      const timer = setInterval(() => setDiaryIndex((current) => {
+        const next = (current + 1) % recentDiaries.length;
+        diaryCarouselRef.current?.scrollToIndex({ index: next, animated: true });
+        return next;
+      }), 5000);
+      return () => clearInterval(timer);
+    }
+    return undefined;
+  }, [recentDiaries.length]);
+
+  useEffect(() => {
+    if (homeDuas.length > 1) {
+      const timer = setInterval(() => setDuaIndex((current) => {
+        const next = (current + 1) % homeDuas.length;
+        duaCarouselRef.current?.scrollToIndex({ index: next, animated: true });
+        return next;
+      }), 5000);
+      return () => clearInterval(timer);
+    }
+    return undefined;
+  }, [homeDuas.length]);
 
   // Load selected acquaintances
   const loadAcquaintances = async () => {
@@ -460,6 +539,36 @@ export default function HomeScreen() {
         {/* Quick Stats Grid - Tailwind Glassmorphic Card Style */}
         <Text style={[styles.sectionTitle, { color: colors.text }]}>আপনার অগ্রগতি</Text>
 
+        <LinearGradient
+          colors={isDark ? ['#102A43', '#0F172A'] : ['#F0FDF9', '#FFFFFF']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[styles.progressChartCard, { borderColor: colors.cardBorder }]}
+        >
+          <View style={styles.progressChartHeader}>
+            <View style={styles.progressChartHeadingRow}>
+              <View style={[styles.progressChartIcon, { backgroundColor: `${colors.primary}18` }]}>
+                <Ionicons name="trending-up" size={19} color={colors.primary} />
+              </View>
+              <View>
+                <Text style={[styles.progressChartTitle, { color: colors.text }]}>সালাতের অগ্রগতি</Text>
+                <Text style={[styles.progressChartSubtitle, { color: colors.textSecondary }]}>গত ৭ দিনের বাস্তব হিসাব</Text>
+              </View>
+            </View>
+            <View style={[styles.progressChartValuePill, { backgroundColor: `${colors.primary}18` }]}>
+              <Text style={[styles.progressChartValue, { color: colors.primary }]}>{toBengaliNumber(localPrayerStats.today)}/৫</Text>
+              <Text style={[styles.progressChartValueLabel, { color: colors.textSecondary }]}>আজ</Text>
+            </View>
+          </View>
+          <View style={[styles.chartPanel, { backgroundColor: isDark ? 'rgba(2, 6, 23, 0.28)' : 'rgba(255,255,255,0.72)', borderColor: `${colors.primary}18` }]}>
+            <PrayerLineChart width={Math.max(220, screenWidth - 72)} data={prayerHistory.length ? prayerHistory : Array.from({ length: 7 }, (_, index) => ({ date: `empty-${index}`, label: '', count: 0 }))} colors={colors} />
+          </View>
+          <View style={styles.progressChartFooter}>
+            <View style={styles.progressChartStreak}><Ionicons name="flame" size={14} color="#F59E0B" /><Text style={[styles.progressChartFooterText, { color: colors.textSecondary }]}>স্ট্রীক: {toBengaliNumber(localPrayerStats.streak)} দিন</Text></View>
+            <TouchableOpacity onPress={() => setShowPrayerModal(true)}><Text style={[styles.progressChartLink, { color: colors.primary }]}>বিস্তারিত দেখুন</Text></TouchableOpacity>
+          </View>
+        </LinearGradient>
+
         <View style={styles.statsGrid}>
           {/* Card 1: Blue Glow - Diary Stats */}
           <View style={[styles.statOuterCard, { backgroundColor: colors.blueCardBg, borderColor: colors.blueCardBorder }]}>
@@ -541,7 +650,35 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        {/* সর্বশেষ ডায়েরি লেখা */}
+        <HadithRecitationCarousel />
+
+        {recentDiaries.length > 0 ? (
+          <View style={[styles.carouselBlock, { backgroundColor: colors.card, borderColor: colors.cardBorder }] }>
+            <View style={styles.carouselHeader}><Text style={[styles.carouselTitle, { color: colors.text }]}>ডায়েরি</Text></View>
+            <FlatList
+              ref={diaryCarouselRef}
+              data={recentDiaries}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              onMomentumScrollEnd={(event) => setDiaryIndex(Math.round(event.nativeEvent.contentOffset.x / (screenWidth - 52)))}
+              getItemLayout={(_, index) => ({ length: screenWidth - 52, offset: (screenWidth - 52) * index, index })}
+              keyExtractor={(item) => String(item.id)}
+              renderItem={({ item: diary }) => (
+                <TouchableOpacity style={[styles.carouselItem, { width: screenWidth - 52 }]} onPress={() => router.push({ pathname: '/diary-detail', params: { id: diary.id, title: diary.title, content: diary.content, tag: diary.tag, emoji: diary.emoji, date_display: diary.date_display } })}>
+                  <Text style={styles.carouselEmoji}>{diary.emoji || '📝'}</Text>
+                  <Text style={[styles.carouselItemTitle, { color: colors.text }]} numberOfLines={1}>{diary.title}</Text>
+                  <Text style={[styles.carouselItemText, { color: colors.textSecondary }]} numberOfLines={3}>{diary.content}</Text>
+                  <Text style={[styles.carouselItemDate, { color: colors.textMuted }]}>{diary.date_display || diary.created_at}</Text>
+                </TouchableOpacity>
+              )}
+            />
+            <View style={styles.carouselDots}>{recentDiaries.map((diary, index) => <View key={diary.id} style={[styles.carouselDot, { backgroundColor: index === diaryIndex ? colors.primary : colors.cardBorder }]} />)}</View>
+          </View>
+        ) : null}
+
+        {false && <>
+        {/* পুরোনো ডায়েরি তালিকা */}
         <Text style={[styles.sectionTitle, { color: colors.text }]}>📔 সর্বশেষ ডায়েরি</Text>
 
         {recentDiaries.length > 0 ? (
@@ -583,8 +720,10 @@ export default function HomeScreen() {
             <Text style={[styles.emptyMiniText, { color: colors.textSecondary }]}>এখনো কোনো ডায়েরি লেখা হয়নি</Text>
           </View>
         )}
+        </>}
 
-        {/* আজকের হাদীস */}
+        {false && <>
+        {/* পুরোনো আজকের হাদীস section */}
         <Text style={[styles.sectionTitle, { color: colors.text }]}>📖 আজকের হাদীস</Text>
         <View style={[styles.dailyCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
           <View style={[styles.dailyCardIcon, { backgroundColor: 'rgba(5, 150, 105, 0.1)', borderColor: 'rgba(5, 150, 105, 0.2)' }]}>
@@ -604,8 +743,35 @@ export default function HomeScreen() {
             <Text style={[styles.dailyCardBtnText, { color: '#059669' }]}>বিস্তারিত</Text>
           </TouchableOpacity>
         </View>
+        </>}
 
-        {/* আজকের দোয়া */}
+        <View style={[styles.carouselBlock, { backgroundColor: colors.card, borderColor: colors.cardBorder }] }>
+          <View style={styles.carouselHeader}><Text style={[styles.carouselTitle, { color: colors.text }]}>দোয়া</Text></View>
+          <FlatList
+            ref={duaCarouselRef}
+            data={homeDuas}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            onMomentumScrollEnd={(event) => setDuaIndex(Math.round(event.nativeEvent.contentOffset.x / (screenWidth - 52)))}
+            getItemLayout={(_, index) => ({ length: screenWidth - 52, offset: (screenWidth - 52) * index, index })}
+            keyExtractor={(item) => String(item.id)}
+            renderItem={({ item: dua }) => (
+                <TouchableOpacity style={[styles.carouselItem, { width: screenWidth - 52 }]} onPress={() => router.push('/doya')}>
+                <Ionicons name="hand-left-outline" size={22} color="#2563EB" />
+                <Text style={[styles.carouselItemTitle, { color: colors.text }]} numberOfLines={1}>{dua.title}</Text>
+                <Text style={[styles.carouselArabic, { color: colors.text }]} numberOfLines={2}>{dua.arabic}</Text>
+                <Text style={[styles.carouselItemText, { color: colors.textSecondary }]} numberOfLines={2}>{dua.meaning}</Text>
+              </TouchableOpacity>
+            )}
+          />
+          <View style={styles.carouselDots}>
+            <Text style={[styles.carouselPageText, { color: colors.textMuted }]}>{toBengaliNumber(duaIndex + 1)} / {toBengaliNumber(homeDuas.length)}</Text>
+          </View>
+        </View>
+
+        {false && <>
+        {/* পুরোনো hardcoded দোয়া */}
         <Text style={[styles.sectionTitle, { color: colors.text }]}>🤲 আজকের দোয়া</Text>
         <View style={[styles.dailyCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
           <View style={[styles.dailyCardIcon, { backgroundColor: 'rgba(37, 99, 235, 0.1)', borderColor: 'rgba(37, 99, 235, 0.2)' }]}>
@@ -625,6 +791,7 @@ export default function HomeScreen() {
             <Text style={[styles.dailyCardBtnText, { color: '#2563EB' }]}>বিস্তারিত</Text>
           </TouchableOpacity>
         </View>
+        </>}
 
         {/* জনপ্রিয় আর্টিকেল / বার */}
         <Text style={[styles.sectionTitle, { color: colors.text }]}>🔥 জনপ্রিয় আর্টিকেল</Text>
@@ -1097,35 +1264,38 @@ const styles = StyleSheet.create({
   statsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12,
+    gap: 10,
+    marginBottom: 8,
   },
   statOuterCard: {
-    width: '48%',
-    borderRadius: 24,
-    padding: 3,
+    width: '47%',
+    borderRadius: 28,
+    padding: 4,
     borderWidth: 1,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
-    elevation: 3,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+    elevation: 5,
   },
   statInnerCard: {
-    borderRadius: 21,
-    padding: 14,
+    borderRadius: 24,
+    padding: 15,
+    minHeight: 142,
     borderWidth: 1,
+    justifyContent: 'space-between',
   },
   statIconBadge: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
+    width: 44,
+    height: 44,
+    borderRadius: 15,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
   },
   statCardTitle: {
-    fontSize: 10,
+    fontSize: 10.5,
     fontWeight: '900',
     letterSpacing: 0.8,
     textTransform: 'uppercase',
@@ -1136,6 +1306,58 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: -0.5,
   },
+  progressChartCard: {
+    borderRadius: 26,
+    borderWidth: 1,
+    padding: 15,
+    marginBottom: 18,
+    shadowColor: '#0f766e',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+    elevation: 4,
+    overflow: 'hidden',
+  },
+  progressChartHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  progressChartHeadingRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  progressChartIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  progressChartTitle: { fontSize: 16, fontWeight: '900' },
+  progressChartSubtitle: { fontSize: 11, marginTop: 2 },
+  progressChartValue: { fontSize: 20, fontWeight: '900' },
+  progressChartValuePill: { alignItems: 'center', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5 },
+  progressChartValueLabel: { fontSize: 9, fontWeight: '700', marginTop: -2 },
+  chartPanel: { borderRadius: 18, borderWidth: 1, paddingTop: 8, paddingRight: 4, marginTop: 14, overflow: 'hidden' },
+  lineChartWrap: { flexDirection: 'row', height: 160 },
+  lineChart: { width: 300, height: 150, position: 'relative' },
+  chartGridLine: { position: 'absolute', left: 22, right: 8, height: 1, opacity: 0.7 },
+  chartLine: { position: 'absolute', height: 3, borderRadius: 3, transformOrigin: 'left center' },
+  chartPointGlow: { position: 'absolute', width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  chartPoint: { width: 9, height: 9, borderRadius: 5, borderWidth: 2 },
+  chartLabelsRow: { position: 'absolute', left: 22, right: 8, bottom: 0, flexDirection: 'row', justifyContent: 'space-between' },
+  chartLabel: { fontSize: 8 },
+  chartScale: { height: 150, justifyContent: 'space-between', paddingVertical: 3 },
+  chartScaleText: { fontSize: 9 },
+  progressChartFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10 },
+  progressChartStreak: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  progressChartFooterText: { fontSize: 11, fontWeight: '700' },
+  progressChartLink: { fontSize: 11, fontWeight: '800' },
+  carouselBlock: { borderRadius: 18, borderWidth: 1, marginTop: 8, marginBottom: 18, overflow: 'hidden' },
+  carouselHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 2 },
+  carouselTitle: { fontSize: 16, fontWeight: '900' },
+  carouselItem: { width: 330, padding: 14, minHeight: 132 },
+  carouselEmoji: { fontSize: 20, marginBottom: 3 },
+  carouselItemTitle: { fontSize: 15, fontWeight: '800', marginBottom: 5 },
+  carouselItemText: { fontSize: 12, lineHeight: 19 },
+  carouselArabic: { fontSize: 16, lineHeight: 25, marginVertical: 4, textAlign: 'right' },
+  carouselItemDate: { fontSize: 10, marginTop: 7 },
+  carouselDots: { flexDirection: 'row', justifyContent: 'center', gap: 5, paddingBottom: 10 },
+  carouselDot: { width: 6, height: 6, borderRadius: 3 },
+  carouselPageText: { fontSize: 10, fontWeight: '700' },
   statSubPill: {
     marginTop: 10,
     paddingVertical: 5,

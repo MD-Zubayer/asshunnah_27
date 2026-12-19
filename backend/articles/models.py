@@ -6,6 +6,13 @@ from pgvector.django import VectorField
 
 class Article(models.Model):
     """Facebook-style article/post model"""
+    AUDIENCE_MODE_CHOICES = [
+        ('public', _('Everyone')),
+        ('selected', _('Selected account types')),
+        ('followers', _('Followers')),
+        ('selected_followers', _('Selected account types and followers')),
+        ('private', _('Only me')),
+    ]
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -27,6 +34,13 @@ class Article(models.Model):
         help_text=_('Optional Facebook-style background theme key for short posts')
     )
     is_published = models.BooleanField(_('published'), default=True)
+    audience_mode = models.CharField(
+        _('audience mode'), max_length=20, choices=AUDIENCE_MODE_CHOICES,
+        default='public'
+    )
+    audience_account_types = models.JSONField(
+        _('audience account types'), default=list, blank=True
+    )
     summary = models.TextField(_('summary'), blank=True, null=True, help_text=_('AI generated summary of the post'))
     embedding = VectorField(dimensions=768, null=True, blank=True, help_text=_('Gemini embedding vector'))
     created_at = models.DateTimeField(_('created at'), auto_now_add=True)
@@ -55,6 +69,23 @@ class Article(models.Model):
     @property
     def share_count(self):
         return self.shares.count()
+
+    def can_be_viewed_by(self, viewer):
+        if viewer and getattr(viewer, 'is_authenticated', False) and viewer.pk == self.user_id:
+            return True
+        if self.audience_mode == 'public':
+            return True
+        if not viewer or not getattr(viewer, 'is_authenticated', False):
+            return False
+        if self.audience_mode == 'private':
+            return False
+        viewer_type = viewer.normalized_profile_type()
+        type_allowed = viewer_type in (self.audience_account_types or [])
+        follower_allowed = (
+            self.audience_mode in {'followers', 'selected_followers'} and
+            self.user.followers.filter(follower=viewer).exists()
+        )
+        return type_allowed or follower_allowed
 
     def save(self, *args, **kwargs):
         if not self.embedding and self.content:

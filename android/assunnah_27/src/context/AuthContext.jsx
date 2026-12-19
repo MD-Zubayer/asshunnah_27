@@ -782,6 +782,25 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const deleteProfileRole = async (roleId) => {
+    if (!token) return { success: false, message: 'লগইন করা প্রয়োজন' };
+    try {
+      const response = await fetch(API_ENDPOINTS.profileRole(roleId), {
+        method: 'DELETE',
+        headers: { Authorization: `Token ${token}` },
+      });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok && result.user) {
+        setUser(result.user);
+        return { success: true, user: result.user, message: result.message };
+      }
+      return { success: false, message: result.error || 'পরিচয়টি সরানো যায়নি।' };
+    } catch (error) {
+      console.error('Delete profile role error:', error);
+      return { success: false, message: 'নেটওয়ার্ক সংযোগ ত্রুটি' };
+    }
+  };
+
   const confirmPasswordReset = async (email, otp, password, passwordConfirm) => {
     setIsLoading(true);
     try {
@@ -835,7 +854,9 @@ export const AuthProvider = ({ children }) => {
       try {
         result = JSON.parse(text);
       } catch (e) {
-        result = text || `HTTP ${response.status}`;
+        result = /<\s*(?:!doctype|html|body)\b/i.test(text)
+          ? { detail: 'সার্ভারে সাময়িক সমস্যা হয়েছে। আবার চেষ্টা করুন।' }
+          : (text || `HTTP ${response.status}`);
       }
       if (response.ok) {
         return {
@@ -871,7 +892,9 @@ export const AuthProvider = ({ children }) => {
       try {
         result = JSON.parse(text);
       } catch (e) {
-        result = text || `HTTP ${response.status}`;
+        result = /<\s*(?:!doctype|html|body)\b/i.test(text)
+          ? { detail: 'সার্ভারে সাময়িক সমস্যা হয়েছে। আবার চেষ্টা করুন।' }
+          : (text || `HTTP ${response.status}`);
       }
       if (response.ok) {
         if (result.user) {
@@ -949,6 +972,7 @@ export const AuthProvider = ({ children }) => {
     uploadCoverPhoto,
     updateUser,
     switchProfileType,
+    deleteProfileRole,
     fetchProfile,
     fetchProfileBackground,
     isSignedIn: !!token || isGuest,

@@ -24,30 +24,20 @@ import {
   getAccountTypeInfo,
 } from '../constants/accountTypes';
 import geoJamatData from '../data/geo-jamat-data.json';
+import { JAMIA_STAFF_DEPARTMENTS, JAMIA_STAFF_DESIGNATIONS } from '../constants/jamiaStaff';
 
 const BLOOD_GROUPS = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
-const DEPARTMENTS = [
-  'কিতাব বিভাগ',
-  'হিফজ বিভাগ',
-  'বোর্ড ও নাজেরা বিভাগ',
-  'বাংলা বিভাগ',
-  'হিসাব বিভাগ',
-  "দফতরে তা'লীমাত",
-  'বোর্ডিং বিভাগ',
-  'অন্যান্য',
-];
-const DESIGNATION_SUGGESTIONS = ['মুদাররিস', 'মুহাদ্দিস', 'মুফতি', 'মুহতামিম', 'নায়েবে মুহতামিম', "নাজেমে তা'লীমাত"];
-
 export default function SwitchAccountTypeScreen() {
   const scheme = useColorScheme();
   const isDark = scheme === 'dark';
   const colors = Colors[isDark ? 'dark' : 'light'];
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { user, token, isGuest, switchProfileType } = useAuth();
+  const { user, token, isGuest, switchProfileType, deleteProfileRole } = useAuth();
 
   const currentNormalizedType = normalizeProfileType(user?.profile_type);
   const currentTypeInfo = getAccountTypeInfo(user?.profile_type);
+  const roleProfiles = user?.roles || [];
 
   const [selectedType, setSelectedType] = useState(currentNormalizedType);
 
@@ -62,14 +52,19 @@ export default function SwitchAccountTypeScreen() {
   const [takmilYearType, setTakmilYearType] = useState(user?.takmil_year_type || '26_27');
   const [customGradYear, setCustomGradYear] = useState(user?.custom_graduation_year || '');
   const [designation, setDesignation] = useState(user?.designation || 'মুদাররিস');
-  const [department, setDepartment] = useState(user?.department || 'কিতাব বিভাগ');
+  const [department, setDepartment] = useState(user?.department || JAMIA_STAFF_DEPARTMENTS[0]);
   const [occupation, setOccupation] = useState(
     user?.occupation || user?.non_takmil_profile?.occupation || ''
   );
+  const [roleBio, setRoleBio] = useState(() => roleProfiles.find((role) => normalizeProfileType(role.type) === currentNormalizedType)?.bio || '');
+  const [facebookUrl, setFacebookUrl] = useState(() => roleProfiles.find((role) => normalizeProfileType(role.type) === currentNormalizedType)?.facebook_url || '');
+  const [linkedinUrl, setLinkedinUrl] = useState(() => roleProfiles.find((role) => normalizeProfileType(role.type) === currentNormalizedType)?.linkedin_url || '');
 
   const [submitting, setSubmitting] = useState(false);
   const [showJamatModal, setShowJamatModal] = useState(false);
   const [showDeptModal, setShowDeptModal] = useState(false);
+
+  const designationSuggestions = JAMIA_STAFF_DESIGNATIONS[department] || [];
 
   useEffect(() => {
     if (!token || isGuest) {
@@ -78,6 +73,44 @@ export default function SwitchAccountTypeScreen() {
       ]);
     }
   }, [token, isGuest, router]);
+
+  const handleTypeSelect = (type) => {
+    setSelectedType(type);
+    const existing = roleProfiles.find((role) => normalizeProfileType(role.type) === type);
+    if (!existing) return;
+    if (type === 'current_student') {
+      setJamat(existing.jamat || '');
+      setDakhilaNumber(existing.dakhila_number || '');
+    } else if (type === 'jamia_faregin') {
+      setDakhilaNumber(existing.dakhila_number || '');
+      setBloodGroup(existing.blood_group || '');
+      setTakmilYearType(existing.takmil_year_type || '26_27');
+      setCustomGradYear(existing.custom_graduation_year || '');
+    } else if (type === 'jamia_ustad') {
+      setDesignation(existing.designation || '');
+      setDepartment(existing.staff_department || existing.department || JAMIA_STAFF_DEPARTMENTS[0]);
+    } else if (type === 'general_user') {
+      setOccupation(existing.occupation || '');
+    }
+    setRoleBio(existing.bio || '');
+    setFacebookUrl(existing.facebook_url || '');
+    setLinkedinUrl(existing.linkedin_url || '');
+  };
+
+  const handleDeleteRole = (role) => {
+    const title = getAccountTypeInfo(role.type).title;
+    Alert.alert('পরিচয় সরাবেন?', `${title} পরিচয়টি Profile থেকে সরানো হবে।`, [
+      { text: 'বাতিল', style: 'cancel' },
+      {
+        text: 'সরিয়ে দিন',
+        style: 'destructive',
+        onPress: async () => {
+          const result = await deleteProfileRole(role.id);
+          if (!result.success) Alert.alert('সমস্যা', result.message);
+        },
+      },
+    ]);
+  };
 
   const handleSubmit = async () => {
     if (selectedType === 'current_student') {
@@ -107,6 +140,9 @@ export default function SwitchAccountTypeScreen() {
 
     const payload = {
       profile_type: selectedType,
+      bio: roleBio.trim(),
+      facebook_url: facebookUrl.trim(),
+      linkedin_url: linkedinUrl.trim(),
     };
 
     if (selectedType === 'current_student') {
@@ -120,6 +156,7 @@ export default function SwitchAccountTypeScreen() {
     } else if (selectedType === 'jamia_ustad') {
       payload.designation = designation.trim();
       payload.department = department.trim();
+      payload.staff_department = department.trim();
     } else if (selectedType === 'general_user') {
       payload.occupation = occupation.trim();
     }
@@ -163,7 +200,7 @@ export default function SwitchAccountTypeScreen() {
           <Ionicons name="arrow-back" size={20} color={colors.text} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.headerTitle, { color: colors.text }]}>অ্যাকাউন্টের ধরন পরিবর্তন</Text>
+          <Text style={[styles.headerTitle, { color: colors.text }]}>পরিচয় যোগ করুন বা সক্রিয় করুন</Text>
           <Text style={[styles.headerSubtitle, { color: colors.textSecondary }]}>
             বর্তমান পরিচয়: {currentTypeInfo.shortLabel}
           </Text>
@@ -184,13 +221,13 @@ export default function SwitchAccountTypeScreen() {
               সবকিছু আপনার একই অ্যাকাউন্টে থাকবে
             </Text>
             <Text style={[styles.infoBannerDesc, { color: colors.textSecondary }]}>
-              ছাত্র থেকে ফারেগীন, অথবা ফারেগীন থেকে উস্তাদ—যেকোনো সময় পরিচয় পরিবর্তন করলেও আপনার ডায়েরি, পোস্ট, ফলোয়ার ও মেসেজ সব নিরাপদ থাকবে।
+              ছাত্র থেকে ফারেগীন, অথবা ফারেগীন থেকে উস্তাদ—পরিচয় যোগ বা সক্রিয় করলেও আপনার আগের সব পরিচয়, ডায়েরি, পোস্ট, ফলোয়ার ও মেসেজ নিরাপদ থাকবে।
             </Text>
           </View>
         </View>
 
         {/* Role Options Grid */}
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>নতুন অ্যাকাউন্ট টাইপ বেছে নিন</Text>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>পরিচয় বেছে নিন</Text>
 
         <View style={styles.rolesList}>
           {ACCOUNT_TYPES.map((role) => {
@@ -201,7 +238,7 @@ export default function SwitchAccountTypeScreen() {
               <TouchableOpacity
                 key={role.id}
                 activeOpacity={0.8}
-                onPress={() => setSelectedType(role.id)}
+                onPress={() => handleTypeSelect(role.id)}
                 style={[
                   styles.roleCard,
                   {
@@ -224,7 +261,23 @@ export default function SwitchAccountTypeScreen() {
                     )}
                   </View>
                   <Text style={[styles.roleSub, { color: colors.textSecondary }]}>{role.subtitle}</Text>
+                  {roleProfiles.some((item) => normalizeProfileType(item.type) === role.id) && (
+                    <Text style={[styles.roleExisting, { color: role.color }]}>এই পরিচয় আগে থেকেই আছে</Text>
+                  )}
                 </View>
+
+                {roleProfiles.some((item) => normalizeProfileType(item.type) === role.id) && (
+                  <TouchableOpacity
+                    onPress={(event) => {
+                      event.stopPropagation();
+                      const existingRole = roleProfiles.find((item) => normalizeProfileType(item.type) === role.id);
+                      handleDeleteRole(existingRole);
+                    }}
+                    style={styles.deleteRoleButton}
+                  >
+                    <Ionicons name="trash-outline" size={16} color="#DC2626" />
+                  </TouchableOpacity>
+                )}
 
                 <Ionicons
                   name={isSelected ? 'radio-button-on' : 'radio-button-off'}
@@ -360,7 +413,7 @@ export default function SwitchAccountTypeScreen() {
               />
 
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.suggestionsRow}>
-                {DESIGNATION_SUGGESTIONS.map((item) => (
+                {designationSuggestions.map((item) => (
                   <TouchableOpacity
                     key={item}
                     onPress={() => setDesignation(item)}
@@ -405,6 +458,37 @@ export default function SwitchAccountTypeScreen() {
               />
             </>
           )}
+
+          <Text style={[styles.fieldLabel, { color: colors.textSecondary, marginTop: 14 }]}>এই পরিচয়ের সংক্ষিপ্ত Bio</Text>
+          <TextInput
+            value={roleBio}
+            onChangeText={setRoleBio}
+            placeholder="নিজের পড়াশোনা, দায়িত্ব বা পরিচয় লিখুন"
+            placeholderTextColor={colors.textMuted}
+            multiline
+            maxLength={1000}
+            style={[styles.textInput, styles.bioInput, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, color: colors.text }]}
+          />
+          <Text style={[styles.fieldLabel, { color: colors.textSecondary, marginTop: 12 }]}>Facebook link (ঐচ্ছিক)</Text>
+          <TextInput
+            value={facebookUrl}
+            onChangeText={setFacebookUrl}
+            placeholder="https://facebook.com/..."
+            placeholderTextColor={colors.textMuted}
+            autoCapitalize="none"
+            keyboardType="url"
+            style={[styles.textInput, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, color: colors.text }]}
+          />
+          <Text style={[styles.fieldLabel, { color: colors.textSecondary, marginTop: 12 }]}>LinkedIn link (ঐচ্ছিক)</Text>
+          <TextInput
+            value={linkedinUrl}
+            onChangeText={setLinkedinUrl}
+            placeholder="https://linkedin.com/in/..."
+            placeholderTextColor={colors.textMuted}
+            autoCapitalize="none"
+            keyboardType="url"
+            style={[styles.textInput, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, color: colors.text }]}
+          />
         </View>
 
         {/* Submit Button */}
@@ -419,7 +503,7 @@ export default function SwitchAccountTypeScreen() {
           ) : (
             <>
               <Ionicons name="swap-horizontal" size={20} color="#fff" />
-              <Text style={styles.submitBtnText}>পরিবর্তন সংরক্ষণ করুন</Text>
+              <Text style={styles.submitBtnText}>পরিচয় সংরক্ষণ করুন</Text>
             </>
           )}
         </TouchableOpacity>
@@ -467,7 +551,7 @@ export default function SwitchAccountTypeScreen() {
               </TouchableOpacity>
             </View>
             <ScrollView style={{ maxHeight: 360 }}>
-              {DEPARTMENTS.map((dept) => (
+              {JAMIA_STAFF_DEPARTMENTS.map((dept) => (
                 <TouchableOpacity
                   key={dept}
                   onPress={() => {
@@ -584,6 +668,15 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     marginTop: 2,
   },
+  roleExisting: {
+    fontSize: 10,
+    fontWeight: '800',
+    marginTop: 4,
+  },
+  deleteRoleButton: {
+    padding: 8,
+    marginLeft: 4,
+  },
   formCard: {
     padding: 16,
     borderRadius: 18,
@@ -620,6 +713,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     fontSize: 14,
     fontWeight: '600',
+  },
+  bioInput: {
+    minHeight: 86,
+    textAlignVertical: 'top',
   },
   yearChipsRow: {
     flexDirection: 'row',

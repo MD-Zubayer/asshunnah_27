@@ -59,8 +59,11 @@ export default function FollowersScreen() {
                         return {
                             id: item.follower,
                             name: item.follower_name,
-                            email: item.follower_email,
                             profile_image: item.follower_image,
+                            designation: item.follower_designation,
+                            department: item.follower_department,
+                            occupation: item.follower_occupation,
+                            jamat: item.follower_jamat,
                             is_following: item.is_following_back,
                         };
                     } else {
@@ -68,8 +71,11 @@ export default function FollowersScreen() {
                         return {
                             id: item.following,
                             name: item.following_name,
-                            email: item.following_email,
                             profile_image: item.following_image,
+                            designation: item.following_designation,
+                            department: item.following_department,
+                            occupation: item.following_occupation,
+                            jamat: item.following_jamat,
                             is_following: item.is_following,
                         };
                     }
@@ -140,6 +146,9 @@ export default function FollowersScreen() {
         const isLoading = followLoading[item.id];
         const isSelf = user?.id === item.id;
         const userName = getUserName(item);
+        const profileLabel = item.designation
+            ? (item.department ? `${item.designation} • ${item.department}` : item.designation)
+            : (item.occupation || item.jamat || '');
 
         return (
             <TouchableOpacity
@@ -160,9 +169,9 @@ export default function FollowersScreen() {
                 </View>
                 <View style={styles.userInfo}>
                     <Text style={[styles.userName, { color: colors.text }]}>{userName}</Text>
-                    {item.email && (
+                    {profileLabel && (
                         <Text style={[styles.userEmail, { color: colors.textMuted }]} numberOfLines={1}>
-                            {item.email}
+                            {profileLabel}
                         </Text>
                     )}
                 </View>

@@ -14,6 +14,14 @@ import { API_ENDPOINTS } from '../constants/api';
 import { getCache, setCache } from '../services/cacheService';
 import { getImageUri } from '../utils/image';
 
+const getRealProfileLabel = (profile) => {
+  if (!profile) return '';
+  if (profile.designation) return profile.department ? `${profile.designation} • ${profile.department}` : profile.designation;
+  if (profile.occupation) return profile.occupation;
+  if (profile.jamat) return profile.jamat;
+  return '';
+};
+
 export default function ChatDashboardScreen() {
   const scheme = useColorScheme();
   const isDark = scheme === 'dark';
@@ -257,7 +265,7 @@ export default function ChatDashboardScreen() {
                       )}
                       <View style={{ flex: 1, marginLeft: 14 }}>
                         <Text style={[styles.userName, { color: colors.text }]}>{item.name}</Text>
-                        <Text style={{ fontSize: 11, color: colors.textSecondary }}>{item.profile_type === 'takmil_student' ? 'তাকমিল ছাত্র' : 'মুসল্লি'}</Text>
+                        {!!getRealProfileLabel(item) && <Text style={{ fontSize: 11, color: colors.textSecondary }}>{getRealProfileLabel(item)}</Text>}
                       </View>
                       <Ionicons name="chatbubble-outline" size={20} color={colors.textMuted} />
                     </TouchableOpacity>
@@ -319,6 +327,7 @@ export default function ChatDashboardScreen() {
                           <Text style={[styles.lastMessage, { color: item.unread_count > 0 ? colors.text : colors.textSecondary }]} numberOfLines={1}>
                             {lastMsg ? lastMsg.content : 'কোনো বার্তা নেই'}
                           </Text>
+                          {!!getRealProfileLabel(otherUser) && <Text style={{ fontSize: 11, color: colors.textSecondary }}>{getRealProfileLabel(otherUser)}</Text>}
                         </View>
                         <View style={{ alignItems: 'flex-end' }}>
                           {lastMsg && (
@@ -365,7 +374,7 @@ export default function ChatDashboardScreen() {
                         )}
                         <View style={{ flex: 1, marginLeft: 14 }}>
                           <Text style={[styles.userName, { color: colors.text }]}>{item.name}</Text>
-                          <Text style={{ fontSize: 11, color: colors.textSecondary }}>{item.profile_type === 'takmil_student' ? 'তাকমিল ছাত্র' : 'মুসল্লি'}</Text>
+                        {!!getRealProfileLabel(item) && <Text style={{ fontSize: 11, color: colors.textSecondary }}>{getRealProfileLabel(item)}</Text>}
                         </View>
                         <Ionicons name="chatbubble-outline" size={20} color={colors.primary} />
                       </TouchableOpacity>

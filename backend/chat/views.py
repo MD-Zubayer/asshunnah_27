@@ -31,6 +31,9 @@ class ChatViewSet(viewsets.ViewSet):
         if target_user == request.user:
             return Response({'error': 'Cannot chat with yourself'}, status=status.HTTP_400_BAD_REQUEST)
 
+        if not target_user.can_be_viewed_by(request.user):
+            return Response({'error': 'এই account আপনার জন্য দৃশ্যমান নয়।'}, status=status.HTTP_403_FORBIDDEN)
+
         # Look for direct room between request.user and target_user
         rooms = ChatRoom.objects.filter(participants=request.user).filter(participants=target_user)
         
@@ -258,6 +261,7 @@ class ChatViewSet(viewsets.ViewSet):
     def users(self, request):
         query = request.query_params.get('search', '')
         users = User.objects.exclude(id=request.user.id)
+        users = [user for user in users if user.can_be_viewed_by(request.user)]
         if query:
             users = users.filter(
                 Q(email__icontains=query) |

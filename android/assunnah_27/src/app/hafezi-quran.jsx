@@ -21,6 +21,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { WebView } from 'react-native-webview';
 import { Asset } from 'expo-asset';
+import * as FileSystem from 'expo-file-system';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Colors } from '../constants/theme';
 import { API_ENDPOINTS } from '../constants/api';
@@ -94,9 +95,43 @@ export default function HafeziQuranScreen() {
         if (!localAsset.localUri) {
           await localAsset.downloadAsync();
         }
-        const resolvedUri = localAsset.localUri || localAsset.uri;
-        if (isMounted && resolvedUri) {
-          setPdfSourceUrl(resolvedUri);
+        const sourceUri = localAsset.localUri || localAsset.uri;
+
+        // Ensure permanent persistent storage in FileSystem.documentDirectory
+        const targetDir = `${FileSystem.documentDirectory}quran/`;
+        const targetPath = `${targetDir}Imdadia-Hafezi-Quran.pdf`;
+
+        const dirInfo = await FileSystem.getInfoAsync(targetDir);
+        if (!dirInfo.exists) {
+          await FileSystem.makeDirectoryAsync(targetDir, { intermediates: true });
+        }
+
+        const targetInfo = await FileSystem.getInfoAsync(targetPath);
+        if (!targetInfo.exists || targetInfo.size === 0) {
+          if (sourceUri) {
+            await FileSystem.copyAsync({ from: sourceUri, to: targetPath });
+          }
+        }
+
+        // Use persistent file URI if available, otherwise fallback to sourceUri
+        let finalUri = targetPath;
+        const verifiedInfo = await FileSystem.getInfoAsync(targetPath);
+        if (!verifiedInfo.exists || verifiedInfo.size === 0) {
+          finalUri = sourceUri || API_ENDPOINTS.QURAN_PDF;
+        }
+
+        // Ensure proper file:// protocol prefix for local filesystem paths
+        if (
+          finalUri &&
+          !finalUri.startsWith('file://') &&
+          !finalUri.startsWith('http://') &&
+          !finalUri.startsWith('https://')
+        ) {
+          finalUri = 'file://' + finalUri;
+        }
+
+        if (isMounted && finalUri) {
+          setPdfSourceUrl(finalUri);
         }
       } catch (assetErr) {
         console.warn('Could not resolve local Quran asset, fallback to remote:', assetErr);
@@ -462,6 +497,39 @@ export default function HafeziQuranScreen() {
         executeQuranAction(gestureSettings.doubleTapAction);
       } else if (data.type === 'ON_LONG_PRESS') {
         executeQuranAction(gestureSettings.longPressAction);
+      } else if (data.type === 'REQUEST_BASE64_FALLBACK') {
+        console.log('[QuranViewer] Native request fallback triggered:', data.error);
+        (async () => {
+          try {
+            if (pdfSourceUrl) {
+              const fileUri = pdfSourceUrl.startsWith('file://') ? pdfSourceUrl : `file://${pdfSourceUrl}`;
+              const info = await FileSystem.getInfoAsync(fileUri);
+              if (info.exists && info.size > 0) {
+                const b64 = await FileSystem.readAsStringAsync(fileUri, {
+                  encoding: FileSystem.EncodingType.Base64,
+                });
+                webViewRef.current?.injectJavaScript(`
+                  if (window.loadPdfFromData) {
+                    window.loadPdfFromData(${JSON.stringify(b64)});
+                  }
+                  true;
+                `);
+                return;
+              }
+            }
+          } catch (readErr) {
+            console.warn('[QuranViewer] Base64 fallback error:', readErr);
+          }
+          // If local base64 fails, fallback to remote endpoint
+          webViewRef.current?.injectJavaScript(`
+            if (window.loadPdfFromUrl) {
+              window.loadPdfFromUrl("${API_ENDPOINTS.QURAN_PDF}");
+            } else if (window.showErrorUI) {
+              window.showErrorUI("কুরআন ফাইল লোড করা সম্ভব হয়নি।");
+            }
+            true;
+          `);
+        })();
       } else if (data.type === 'LOG') {
         console.log('[QuranViewer]', data.message);
       }
@@ -611,27 +679,100 @@ export default function HafeziQuranScreen() {
         window.pdfjsLib.GlobalWorkerOptions.workerSrc = '';
       } catch (e) {}
 
-      // Load PDF Document
-      const loadingTask = window.pdfjsLib.getDocument({
-        url: PDF_URL,
+      function onPdfLoaded(pdf) {
+        pdfDoc = pdf;
+        renderPage(currentPageNum);
+      }
+
+      function handlePdfError(err) {
+        sendToApp('LOG', { message: 'PDF Load Error: ' + (err ? err.message : 'Unknown') });
+        sendToApp('REQUEST_BASE64_FALLBACK', { error: err ? err.message : '' });
+      }
+
+      // If remote URL, load via standard URL getDocument
+      if (PDF_URL.startsWith('http://') || PDF_URL.startsWith('https://')) {
+        const loadingTask = window.pdfjsLib.getDocument({
+          url: PDF_URL,
+          cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+          cMapPacked: true,
+          rangeChunkSize: 65536,
+          disableAutoFetch: false,
+          disableStream: false
+        });
+        loadingTask.promise.then(onPdfLoaded).catch(handlePdfError);
+      } else {
+        // Local file URI: read via XMLHttpRequest arraybuffer for 100% offline reliability
+        try {
+          var xhr = new XMLHttpRequest();
+          xhr.open('GET', PDF_URL, true);
+          xhr.responseType = 'arraybuffer';
+          xhr.onload = function() {
+            if ((xhr.status === 200 || xhr.status === 0) && xhr.response && xhr.response.byteLength > 0) {
+              var typedArray = new Uint8Array(xhr.response);
+              var loadingTask = window.pdfjsLib.getDocument({
+                data: typedArray,
+                cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+                cMapPacked: true,
+              });
+              loadingTask.promise.then(onPdfLoaded).catch(handlePdfError);
+            } else {
+              handlePdfError(new Error('Local file read status: ' + xhr.status));
+            }
+          };
+          xhr.onerror = function() {
+            handlePdfError(new Error('Local file XHR read error'));
+          };
+          xhr.send();
+        } catch (xhrEx) {
+          handlePdfError(xhrEx);
+        }
+      }
+    }
+
+    window.loadPdfFromData = function(b64Data) {
+      try {
+        var binary = atob(b64Data);
+        var len = binary.length;
+        var bytes = new Uint8Array(len);
+        for (var i = 0; i < len; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        var loadingTask = window.pdfjsLib.getDocument({
+          data: bytes,
+          cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+          cMapPacked: true,
+        });
+        loadingTask.promise.then(function(pdf) {
+          pdfDoc = pdf;
+          renderPage(currentPageNum);
+        }).catch(function(err) {
+          showErrorUI(err.message);
+        });
+      } catch (err) {
+        showErrorUI(err.message);
+      }
+    };
+
+    window.loadPdfFromUrl = function(remoteUrl) {
+      var loadingTask = window.pdfjsLib.getDocument({
+        url: remoteUrl,
         cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
         cMapPacked: true,
-        rangeChunkSize: 65536,
-        disableAutoFetch: false,
-        disableStream: false
       });
-
       loadingTask.promise.then(function(pdf) {
         pdfDoc = pdf;
         renderPage(currentPageNum);
       }).catch(function(err) {
-        sendToApp('LOG', { message: 'PDF Load Error: ' + err.message });
-        loader.innerHTML = '<div style="color: #DC2626; padding: 24px; text-align: center; font-size: 14px;">' +
-          '<div style="font-weight: 700; margin-bottom: 6px;">কুরআন লোড করা সম্ভব হয়নি</div>' +
-          '<div style="color: #6B7280; font-size: 12px; margin-bottom: 14px;">' + (err.message || 'ইন্টারনেট সংযোগ পরীক্ষা করুন') + '</div>' +
-          '<button onclick="location.reload()" style="padding: 8px 20px; background: #059669; color: #FFF; border: none; border-radius: 20px; font-weight: 600; cursor: pointer;">আবার চেষ্টা করুন</button>' +
-          '</div>';
+        showErrorUI(err.message);
       });
+    };
+
+    function showErrorUI(msg) {
+      loader.innerHTML = '<div style="color: #DC2626; padding: 24px; text-align: center; font-size: 14px;">' +
+        '<div style="font-weight: 700; margin-bottom: 6px;">কুরআন লোড করা সম্ভব হয়নি</div>' +
+        '<div style="color: #6B7280; font-size: 12px; margin-bottom: 14px;">' + (msg || 'ইন্টারনেট সংযোগ পরীক্ষা করুন') + '</div>' +
+        '<button onclick="location.reload()" style="padding: 8px 20px; background: #059669; color: #FFF; border: none; border-radius: 20px; font-weight: 600; cursor: pointer;">আবার চেষ্টা করুন</button>' +
+        '</div>';
     }
 
     initPdf();
@@ -939,6 +1080,7 @@ export default function HafeziQuranScreen() {
           ref={webViewRef}
           source={{
             html: htmlContent,
+            baseUrl: 'file:///',
           }}
           style={styles.webView}
           onMessage={handleWebViewMessage}

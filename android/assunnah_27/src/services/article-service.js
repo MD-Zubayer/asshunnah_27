@@ -209,10 +209,12 @@ export async function getArticleDetail(token, articleId) {
  * Create a new article
  * Uses XMLHttpRequest for reliable file upload (same pattern as profile photo upload)
  */
-export function createArticle(token, content, imageUri = null, backgroundTheme = '') {
+export function createArticle(token, content, imageUri = null, backgroundTheme = '', audienceMode = 'public', audienceAccountTypes = []) {
   const formData = new FormData();
   formData.append('content', content);
   formData.append('is_published', 'true');
+  formData.append('audience_mode', audienceMode);
+  formData.append('audience_account_types', JSON.stringify(audienceAccountTypes));
   if (backgroundTheme && !imageUri) {
     formData.append('background_theme', backgroundTheme);
   }

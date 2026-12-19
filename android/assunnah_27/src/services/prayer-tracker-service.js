@@ -170,12 +170,30 @@ export async function getPrayerStats() {
   };
 }
 
+export async function getPrayerHistory(days = 7) {
+  const history = [];
+  const today = new Date();
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const date = new Date(today);
+    date.setDate(today.getDate() - offset);
+    const dateStr = getTodayDateString(date);
+    const state = await getPrayerState(dateStr);
+    history.push({
+      date: dateStr,
+      label: `${date.getDate()}/${date.getMonth() + 1}`,
+      count: PRAYER_KEYS.filter((key) => state[key]).length,
+    });
+  }
+  return history;
+}
+
 const prayerTrackerService = {
   PRAYER_KEYS,
   PRAYER_LABELS,
   getPrayerState,
   togglePrayer,
   getPrayerStats,
+  getPrayerHistory,
 };
 
 export default prayerTrackerService;

@@ -2,7 +2,7 @@
   "expo": {
     "name": "As sunnah 27",
     "slug": "assunnah_27",
-    "version": "1.0.0",
+    "version": "1.0.4",
     "jsEngine": "hermes",
     "orientation": "portrait",
     "icon": "./assets/expo.icon/Assets/images/icon.png",
@@ -13,6 +13,7 @@
       "bundleIdentifier": "com.newsmartagent.assunnah-27"
     },
     "android": {
+      "versionCode": 5,
       "adaptiveIcon": {
         "backgroundColor": "#F5EDE0"
       },
@@ -45,7 +46,12 @@
       ],
       "expo-splash-screen",
       "expo-localization",
-      "expo-audio",
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": true
+        }
+      ],
       "expo-video",
       "@react-native-community/datetimepicker",
       "expo-image",
@@ -53,6 +59,8 @@
         "expo-build-properties",
         {
           "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
             "extraProguardRules": "-keep class host.exp.exponent.taskManager.** { *; }\n-keep class expo.modules.taskmanager.** { *; }\n-keep class com.swmansion.worklets.** { *; }"
           }
         }

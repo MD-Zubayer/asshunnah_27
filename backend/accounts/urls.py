@@ -6,6 +6,7 @@ from .views import (
     LoginView,
     UserProfileView,
     SwitchProfileTypeView,
+    UserRoleProfileDetailView,
     LogoutView,
     DuaListCreateView,
     UploadProfilePhotoView,
@@ -17,7 +18,9 @@ from .views import (
     DeleteAccountView,
     FuzalayeJamiaListView,
     UserByFuzalayeNameView,
+    FuzalayeProfileImagesView,
     DiaryListCreateView,
+    HadithRecitationListView,
     DiaryDetailView,
     UserStatsView,
     JamiaGraduateViewSet,
@@ -42,9 +45,14 @@ from .views import (
     EmailVerificationConfirmView,
     ChangePasswordView,
     ReportCreateView,
+    DataCorrectionSuggestionCreateView,
+    DataCorrectionSuggestionBulkCreateView,
+    DataCorrectionSuggestionListView,
+    AppVersionView,
 )
 
 urlpatterns = [
+    path('app-version/', AppVersionView.as_view(), name='app_version'),
     # Authentication endpoints
     path('auth/signup/', UniversalSignupView.as_view(), name='universal_signup'),
     path('auth/signup/takmil/', TakmilStudentSignupView.as_view(), name='takmil_signup'),
@@ -53,6 +61,7 @@ urlpatterns = [
     path('auth/logout/', LogoutView.as_view(), name='logout'),
     path('auth/profile/', UserProfileView.as_view(), name='profile'),
     path('auth/switch-profile-type/', SwitchProfileTypeView.as_view(), name='switch_profile_type'),
+    path('auth/profile-roles/<int:role_id>/', UserRoleProfileDetailView.as_view(), name='profile_role_detail'),
     path('auth/profile/upload-photo/', UploadProfilePhotoView.as_view(), name='upload_profile_photo'),
     path('auth/profile/upload-cover/', UploadCoverPhotoView.as_view(), name='upload_cover_photo'),
     path('auth/change-password/', ChangePasswordView.as_view(), name='change_password'),
@@ -84,14 +93,19 @@ urlpatterns = [
 
     # Content & User Reporting (UGC Policy)
     path('reports/', ReportCreateView.as_view(), name='create_report'),
+    path('data-corrections/', DataCorrectionSuggestionCreateView.as_view(), name='create_data_correction'),
+    path('data-corrections/bulk/', DataCorrectionSuggestionBulkCreateView.as_view(), name='create_data_correction_bulk'),
+    path('data-corrections/list/', DataCorrectionSuggestionListView.as_view(), name='list_data_corrections'),
     
     # Fuzalaye Jamia endpoints
     path('fuzalaye-jamia/', FuzalayeJamiaListView.as_view(), name='fuzalaye_jamia_list'),
     path('user/by-name/<str:name>/', UserByFuzalayeNameView.as_view(), name='user_by_fuzalaye_name'),
+    path('fuzalaye-jamia/profile-images/', FuzalayeProfileImagesView.as_view(), name='fuzalaye_profile_images'),
     
     # Diary endpoints
     path('diaries/', DiaryListCreateView.as_view(), name='diary_list_create'),
     path('diaries/<int:pk>/', DiaryDetailView.as_view(), name='diary_detail'),
+    path('hadith-recitations/', HadithRecitationListView.as_view(), name='hadith_recitations'),
     
     # User Stats endpoint (Home page progress cards)
     path('user-stats/', UserStatsView.as_view(), name='user_stats'),

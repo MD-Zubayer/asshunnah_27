@@ -97,7 +97,7 @@ export const articles = [
   {
     "id": "esmat",
     "title": "নবীদের ইসমত (নিষ্পাপতা): একটি পর্যালোচনা",
-    "author": "জামিয়াতুস সুন্নাহ গবেষণা বিভাগ",
+    "author": "মাওঃ নূরুল আমীন হারুনী",
     "category": "আকাইদ ও কালাম",
     "icon": "shield-checkmark-outline",
     "color": "#7C3AED",

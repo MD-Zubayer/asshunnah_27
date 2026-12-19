@@ -12,7 +12,7 @@ import {
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { getTextDirection } from '../utils/textDirection';
-import { parseSocialEmbedUrl, extractSocialEmbeds } from '../utils/socialEmbed';
+import { parseSocialEmbedUrl, extractSocialEmbeds, removeSocialEmbedUrls } from '../utils/socialEmbed';
 import SocialEmbedCard from './SocialEmbedCard';
 
 /**
@@ -581,24 +581,29 @@ export default function ArticleRenderer({
 
           // Paragraph (with optional inline embeds discovered inside the line)
           const inlineEmbeds = extractSocialEmbeds(line);
+          const displayLine = inlineEmbeds.length > 0 ? removeSocialEmbedUrls(line) : line;
+          const embedNodes = inlineEmbeds.map((emb, eIdx) => {
+            if (!canRenderMoreEmbeds()) return null;
+            if (!markEmbedRendered(emb)) return null;
+            return (
+              <SocialEmbedCard
+                key={`${key}-inline-embed-${eIdx}`}
+                embed={emb}
+                colors={colors}
+                isDark={isDark}
+                compact={compact}
+              />
+            );
+          });
+          if (!displayLine) {
+            return <React.Fragment key={key}>{embedNodes}</React.Fragment>;
+          }
           return (
             <View key={key}>
               <Text style={[styles.paragraph, compact && { marginBottom: 6 }, textStyle]}>
-                {renderInlineContent(line, colors, isDark, key, baseFontSize)}
+                {renderInlineContent(displayLine, colors, isDark, key, baseFontSize)}
               </Text>
-              {inlineEmbeds.map((emb, eIdx) => {
-                if (!canRenderMoreEmbeds()) return null;
-                if (!markEmbedRendered(emb)) return null;
-                return (
-                  <SocialEmbedCard
-                    key={`${key}-inline-embed-${eIdx}`}
-                    embed={emb}
-                    colors={colors}
-                    isDark={isDark}
-                    compact={compact}
-                  />
-                );
-              })}
+              {embedNodes}
             </View>
           );
         });
