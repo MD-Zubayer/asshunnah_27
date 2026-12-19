@@ -8,6 +8,8 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      DJANGO_SETTINGS_MODULE: core.settings
     ports:
       - '127.0.0.1:8000:8000'
     command: daphne -b 0.0.0.0 -p 8000 core.asgi:application
