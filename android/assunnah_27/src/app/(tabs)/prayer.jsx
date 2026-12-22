@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { Colors } from '../../constants/theme';
+import { Colors, DESIGN_VARIANT } from '../../constants/theme';
 import TopNavbar from '../../components/TopNavbar';
 import AdminAlertPanel from '../../components/AdminAlertPanel';
 import PrayerCheckModal from '../../components/PrayerCheckModal';
@@ -723,10 +723,18 @@ export default function PrayerScreen() {
 
         {/* Next Prayer Hero */}
         {nextPrayer && isToday && (
-          <View style={[styles.heroCard, { backgroundColor: colors.heroBg }]}>
+          <View style={[
+            styles.heroCard,
+            DESIGN_VARIANT === 'refresh' && styles.refreshHeroCard,
+            { backgroundColor: colors.heroBg },
+          ]}>
             <View style={styles.heroContent}>
               <View style={styles.heroBadge}>
-                <Ionicons name="time-outline" size={14} color="#34D399" />
+                <Ionicons
+                  name="time-outline"
+                  size={14}
+                  color={DESIGN_VARIANT === 'refresh' ? colors.primaryLight : '#34D399'}
+                />
                 <Text style={styles.heroBadgeText}>পরবর্তী ওয়াক্ত</Text>
               </View>
               <Text style={styles.heroPrayerName}>{nextPrayer.item.name}</Text>
@@ -1253,6 +1261,7 @@ const styles = StyleSheet.create({
 
   // Hero
   heroCard: { borderRadius: 20, padding: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.1, shadowRadius: 8, elevation: 4 },
+  refreshHeroCard: { borderRadius: 28, padding: 22, shadowColor: '#064735', shadowOpacity: 0.18, shadowRadius: 14, elevation: 6 },
   heroContent: { flex: 1 },
   heroBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.1)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, alignSelf: 'flex-start', gap: 4 },
   heroBadgeText: { fontSize: 10, fontWeight: '800', color: '#34D399', textTransform: 'uppercase' },

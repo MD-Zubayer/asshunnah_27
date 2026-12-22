@@ -1,7 +1,15 @@
 import '../global.css';
 import { Platform } from 'react-native';
 
-export const Colors = {
+/**
+ * Visual-only release switch. Set EXPO_PUBLIC_VISUAL_THEME=classic to restore
+ * the original palette; set it to refresh for the green redesign. Expo inlines
+ * this public value at build time, so changing it requires a new app build.
+ */
+export const DESIGN_VARIANT: 'classic' | 'refresh' =
+  process.env.EXPO_PUBLIC_VISUAL_THEME === 'classic' ? 'classic' : 'refresh';
+
+const ClassicColors = {
   light: {
     primary: '#EC4899',          // Neon Pink Accent (matching border-pink-500 in code)
     primaryLight: '#F472B6',
@@ -94,6 +102,48 @@ export const Colors = {
     backgroundSelected: '#374151',
   },
 } as const;
+
+const RefreshColors = {
+  light: {
+    ...ClassicColors.light,
+    primary: '#075B43',
+    primaryLight: '#168565',
+    primaryDark: '#064735',
+    primaryBg: 'rgba(7, 91, 67, 0.10)',
+    heroBg: '#064735',
+    background: '#F4F7F1',
+    cardBorder: '#E5EDE6',
+    inputBg: '#F1F5F1',
+    inputBorder: '#DCE7DE',
+    shadowColor: 'rgba(6, 71, 53, 0.10)',
+    accentEmerald: '#168565',
+    success: '#168565',
+    successBg: 'rgba(22, 133, 101, 0.10)',
+    backgroundElement: '#EDF3EE',
+    backgroundSelected: '#DCE9DF',
+  },
+  dark: {
+    ...ClassicColors.dark,
+    primary: '#4BC49B',
+    primaryLight: '#79D8B6',
+    primaryDark: '#2BA77E',
+    primaryBg: 'rgba(75, 196, 155, 0.16)',
+    heroBg: '#063C2F',
+    background: '#0B1713',
+    card: '#12231C',
+    cardBorder: 'rgba(210, 239, 221, 0.10)',
+    inputBg: '#182B23',
+    inputBorder: '#294137',
+    shadowColor: '#000000',
+    accentEmerald: '#65D5AC',
+    success: '#65D5AC',
+    successBg: 'rgba(101, 213, 172, 0.13)',
+    backgroundElement: '#182B23',
+    backgroundSelected: '#294137',
+  },
+} as const;
+
+export const Colors = DESIGN_VARIANT === 'classic' ? ClassicColors : RefreshColors;
 
 export type ThemeColor = keyof typeof Colors.light;
 

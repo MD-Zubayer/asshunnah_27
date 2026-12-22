@@ -5,7 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Colors } from '../../constants/theme';
+import { Colors, DESIGN_VARIANT } from '../../constants/theme';
 import { 
   calculatePrayerTimes, 
   calculateFullPrayerData, 
@@ -417,8 +417,8 @@ export default function HomeScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Dynamic Futuristic Hero Card with Auto-Sliding Backgrounds */}
-        <View style={styles.heroOuterWrapper}>
-          <View style={styles.heroCard}>
+        <View style={[styles.heroOuterWrapper, DESIGN_VARIANT === 'refresh' && styles.refreshHeroOuter]}>
+          <View style={[styles.heroCard, DESIGN_VARIANT === 'refresh' && styles.refreshHeroCard]}>
             {/* Animated Background Image — শুধু বর্তমান ইমেজ render, ghost effect নেই */}
             <AnimatedImageBackground
               key={currentHeroIndex}
@@ -432,7 +432,7 @@ export default function HomeScreen() {
             />
 
             {/* Dark overlay for content readability */}
-            <View style={styles.heroOverlay}>
+            <View style={[styles.heroOverlay, DESIGN_VARIANT === 'refresh' && styles.refreshHeroOverlay]}>
               <View style={styles.heroTopRow}>
                 <View style={styles.heroZapBadge}>
                   <Image
@@ -1009,11 +1009,20 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     elevation: 8,
   },
+  refreshHeroOuter: {
+    shadowColor: '#064735',
+    shadowOpacity: 0.2,
+    shadowRadius: 18,
+    elevation: 6,
+  },
   heroCard: {
     borderRadius: 24,
     height: 320,
     position: 'relative',
     overflow: 'hidden',
+  },
+  refreshHeroCard: {
+    borderRadius: 28,
   },
   heroBgImage: {
     borderRadius: 24,
@@ -1037,6 +1046,9 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 1,
+  },
+  refreshHeroOverlay: {
+    backgroundColor: 'rgba(4, 50, 37, 0.60)',
   },
   heroDotsRow: {
     flexDirection: 'row',

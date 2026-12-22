@@ -2,7 +2,7 @@ import { StyleSheet, Text, View, useColorScheme, Platform } from 'react-native';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors } from '../../constants/theme';
+import { Colors, DESIGN_VARIANT } from '../../constants/theme';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -90,7 +90,9 @@ export default function TabLayout() {
           paddingTop: 8,
           backdropFilter: Platform.OS === 'web' ? 'blur(20px)' : undefined,
         },
-        tabBarActiveTintColor: isDark ? '#3B82F6' : '#2563EB',
+        tabBarActiveTintColor: DESIGN_VARIANT === 'refresh'
+          ? colors.primary
+          : (isDark ? '#3B82F6' : '#2563EB'),
         tabBarInactiveTintColor: isDark ? '#64748B' : '#94A3B8',
         tabBarShowLabel: true,
         tabBarLabelStyle: {
